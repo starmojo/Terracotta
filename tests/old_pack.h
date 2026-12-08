@@ -70,9 +70,9 @@ static uint32_t old_pack(uint8_t *b, const project_t *q, uint32_t magic, uint32_
     }
     pos += 260u;
     if (magic != OLD_FUN7) {
-        if (pos > name - NTRK * FM6_PACKED)
+        if (pos > name - NTRK * PROJ_RSV_TRK)
             return 0;
-        memcpy(b + name - NTRK * FM6_PACKED, q->fm6, NTRK * FM6_PACKED);
+        memcpy(b + name - NTRK * PROJ_RSV_TRK, q->rsv_fm6, NTRK * PROJ_RSV_TRK);
     } else if (pos > name) {
         return 0;
     }

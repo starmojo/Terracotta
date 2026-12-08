@@ -50,7 +50,7 @@ static int controls_test(void)
     queued(0xB0, 1, 87, 1); queued(0xB0, 11, 23, 1); queued(0xD0, 90, 0, 1);
     bad += check("existing modwheel/expression/aftertouch stay routed to the track", t->mw == 87 && t->ex_off == 104 && t->at == 90);
     queued(0xE3, 127, 127, 1);
-    bad += check("drum track ignores pitch bend", !midi_bend_target[3]);
+    bad += check("part 4 (ANALOG like the others) takes pitch bend", midi_bend_target[3] > 0);
     return bad;
 }
 static int sustain_test(void)
@@ -64,8 +64,6 @@ static int sustain_test(void)
     bad += check("All Notes Off honours sustain rather than hard-killing", gate_note(t, 62) && (midi_notes[0][62] & MIDI_PEDAL_NOTE));
     queued(0xB0, 121, 0, 1);
     bad += check("Reset Controllers releases pedal-held notes", !gate_note(t, 62) && !midi_notes[0][62]);
-    queued(0x93, 36, 100, 1); queued(0xB3, 64, 127, 1); queued(0x83, 36, 0, 1);
-    bad += check("drum note-offs do not accumulate pedal-held owners", !midi_notes[3][36] && !midi_owners[3]);
     queued(0x90, 67, 100, 1); queued(0xB0, 64, 127, 1); queued(0x80, 67, 0, 1); queued(0xB0, 120, 0, 1);
     bad += check("All Sound Off ignores pedal and discards all track ownership", !midi_notes[0][67] && !midi_owners[0] && !t->nheld && !gate_note(t, 67));
     return bad;
@@ -551,32 +549,6 @@ static int follow_test(void)
     menu_put(MI_MFOLLOW, 0);
     bad += check("  a note in the menu or NAME: its light there, the flag taken; no AUTO SELECT from it later", ok);
 
-    {   /* a step held for a lock (the DRUM grid on SEQ > STEP): the selection stays until it is let go */
-        track_t *t4 = &trk[3];
-        uint32_t k4;
-        menu_put(MI_MFOLLOW, 1);
-        song.sel = 3;
-        track_defaults_steps(t4);
-        t4->p[P_SLEN] = 16;
-        go_home();
-        open_family(FAM_SEQ);
-        frames(300);
-        k4 = key_at(0, 4);
-        fm1_in.notes |= 1u << k4; host_notes |= 1u << k4; frame();
-        ok = grid_on() && lock_held() == (1u << 4);
-        queued(0x90, 60, 100, 1); frame();               /* T1's channel */
-        ok &= song.sel == 3u && lock_held() == (1u << 4) && midi_lit(0);
-        turn(EN_K1, 3);
-        ok &= motion_lock_count(t4) == 1u && !motion_lock_count(&trk[0]);
-        fm1_in.notes &= ~(1u << k4); frame();
-        frames(48);
-        ok &= song.sel == 3u;                            /* (the note during the lock: gone) */
-        frames(300);
-        queued(0x90, 62, 100, 1); frame();
-        ok &= song.sel == 0u;
-        menu_put(MI_MFOLLOW, 0);
-        bad += check("  a step held for a lock (DRUM grid): no switch while held (the lock on its own track), the next note after", ok);
-    }
     midi_test_reset();
     return bad;
 }
@@ -589,8 +561,7 @@ static int cc_map_test(void)
     };
     int bad = 0, ok = 1; uint32_t i, e; int16_t before[P_COUNT];
     midi_test_reset();
-    bad += check("power-on parts: ANALOG, FM6, LOFI, DRUM", trk[0].eng_req == 0u && trk[1].eng_req == ENGI_FM6 &&
-                 trk[2].eng_req == 3u && trk[3].eng_req == ENGI_DRUM);
+    bad += check("power-on parts: ANALOG", !trk[0].eng_req && !trk[1].eng_req && !trk[2].eng_req && !trk[3].eng_req);
     for (i = 0; i < NELEM(COMMON); i++) {
         queued(0xB0, COMMON[i].cc, 127, 1);
         ok &= trk[0].p[COMMON[i].id] == TP[COMMON[i].id].max;
@@ -606,12 +577,8 @@ static int cc_map_test(void)
     bad += check("CC10 PAN: 0 left, 64 centre, 127 right", ok);
     queued(0xB0, 74, 127, 1); queued(0xB0, 71, 0, 1);
     bad += check("CC74 / CC71 on ANALOG: CUT / RES", trk[0].p[P_E4] == 127 && trk[0].p[P_E5] == 0);
-    queued(0xB1, 74, 64, 1); queued(0xB1, 74, 127, 1);
-    bad += check("CC74 on FM6 (channel 2): MLVL, bipolar (127: +63)", trk[1].p[P_E2] == 63);
-    memcpy(before, trk[1].p, sizeof before); queued(0xB1, 71, 99, 1);
-    bad += check("CC71 on FM6 (no resonance): ignored", !memcmp(before, trk[1].p, sizeof before));
-    queued(0xB3, 74, 10, 1);
-    bad += check("CC74 on DRUM (channel 4): TONE", trk[3].p[P_E2] == 10);
+    queued(0xB1, 74, 10, 1);
+    bad += check("CC74 on part 2 (channel 2): its CUT", trk[1].p[P_E4] == 10);
     for (e = 0, ok = 1; e < NENGINES; e++) {   /* the table names a continuous EDIT value of every engine */
         uint32_t m = MIDI_CC_ENG[e], k;
         for (k = 0; k < 2u; k++) {
@@ -621,9 +588,6 @@ static int cc_map_test(void)
         }
     }
     bad += check("every engine's CC74 / CC71 target is a continuous EDIT value (or none)", ok);
-    trk[2].eng_req = trk[2].engine = 7u;               /* WHEEL: no brightness, no resonance */
-    memcpy(before, trk[2].p, sizeof before); queued(0xB2, 74, 3, 1); queued(0xB2, 71, 3, 1);
-    bad += check("CC74 / CC71 on WHEEL: ignored", !memcmp(before, trk[2].p, sizeof before));
     memcpy(before, trk[0].p, sizeof before);
     queued(0xB0, 121, 0, 1);
     bad += check("CC121 resets no mapped parameter (RP-015)", !memcmp(before, trk[0].p, sizeof before));
@@ -812,19 +776,11 @@ static int learn_test(void)
     return bad;
 }
 /* 1.5.1 (#179): MIDI Program Change. The audio side only notes it (ui.mpc); the main loop loads it, as PRESETS
- * numbers the engine's sounds (aliases skipped), DRUM's kits (retired variants skipped), FM6's presets then its
- * voice bank; past the last: ignored */
-static uint32_t pc_bank_k;                               /* the bank voice pc_bank_read was last asked for */
-static int pc_bank_read(uint32_t k, uint8_t *pk)
-{
-    pc_bank_k = k;
-    memcpy(pk, FM6_FACTORY[(k + 2u) % FM6_NFACTORY], FM6_PACKED);
-    return 0;
-}
+ * numbers the engine's sounds; past the last: ignored */
 static int pc_test(void)
 {
     int bad = 0, ok;
-    uint32_t e, n, k;
+    uint32_t n;
     int32_t last;
     track_t *t = &trk[0], was, got;
     midi_test_reset();
@@ -860,89 +816,18 @@ static int pc_test(void)
     ok &= same_sound(t, &was) && msg_is("UNDO/REDO T1 SOUND");
     bad += check("  two before a frame: the last loads; a run of PCs is one undo (SAVE held: the sound before)", ok);
 
-    /* the editor: a RELOAD for the selected track only */
-    set_engine_of(&trk[1], 0);
-    sync_reload = 0;
-    pc(1, 2); frame();
-    ok = trk[1].preset == 2 && !sync_reload;
-    pc(0, 2); frame();
-    ok &= sync_reload;
-    bad += check("  a RELOAD to the editor for the selected track's load, none for another's", ok);
 
-    /* every engine: program n = the n-th sound PRESETS shows, then nothing */
-    ok = 1;
-    for (e = 0; e < NENGINES; e++) {
-        if (!eng_ok(e) || e == ENGI_DRUM || !preset_shown(e))
-            continue;
-        set_engine_of(t, e);
-        for (n = 0, last = -1; n < preset_shown(e); n++) {
-            pc(0, n); frame();
-            ok &= t->eng_req == e && (int32_t)t->preset > last && preset_orig(ENGINES[e], t->preset) == t->preset;
-            last = t->preset;
-        }
-        was = *t;
-        pc(0, n); frame(); pc(0, 127); frame();
-        ok &= !memcmp(was.p, t->p, sizeof was.p) && t->preset == was.preset && t->eng_req == e;
+    /* program n = the n-th sound PRESETS shows, then nothing */
+    set_engine_of(t, 0);
+    for (n = 0, ok = 1, last = -1; n < ENGINES[0]->npresets; n++) {
+        pc(0, n); frame();
+        ok &= !t->eng_req && t->preset == n && (int32_t)t->preset > last;
+        last = t->preset;
     }
-    bad += check("  every engine: 0.. its presets in PRESETS' order (no alias twice); past the last ignored", ok);
-    set_engine_of(t, ENGI_SAMPLE);
-    pc(0, 1); frame();
-    ok = str_eq(ENGINES[ENGI_SAMPLE]->presets[t->preset].name, "FLUTE");
-    pc(0, 4); frame();
-    ok &= t->eng_req == ENGI_SAMPLE && str_eq(ENGINES[ENGI_SAMPLE]->presets[t->preset].name, "FLUTE");
-    bad += check("  SAMPLE: PC 1 is FLUTE (not PIANO's alias); PC 4 (once PERC) does not turn the track into DRUM", ok);
-
-    /* DRUM: the kits as KIT steps through them */
-    {
-        const param_desc_t *d = param_desc_of(ENGI_DRUM, P_E0);
-        track_t *dr = &trk[3];
-        set_engine_of(dr, ENGI_DRUM);
-        dr->p[P_E0] = 1;                                 /* (HAND, retired: plays 66) */
-        ok = 1;
-        for (n = 0, last = -1;; n++) {
-            was = *dr;
-            pc(3, n); frame();
-            if (!memcmp(was.p, dr->p, sizeof was.p))
-                break;
-            ok &= dr->p[P_E0] > last && enum_orig(d, dr->p[P_E0]) == dr->p[P_E0] && dr->preset == was.preset;
-            for (k = 0; k < P_COUNT; k++)
-                ok &= k == P_E0 || dr->p[k] == was.p[k];
-            last = dr->p[P_E0];
-        }
-        ok &= n == 9u && last == d->max;                 /* (1.5.6, #216: DEEP TIGHT PERC 6..8) */
-        pc(3, DK_COUNT + 2u); frame();
-        ok &= dr->p[P_E0] == last;
-        bad += check("  DRUM: 0..8 the nine kits (STD 80 10 66 55 77 DEEP TIGHT PERC; HAND CYM H+CYM skipped), only KIT; 9.. ignored", ok);
-    }
-
-    /* FM6: its presets, then the bank's voices */
-    {
-        track_t *f = &trk[1];
-        uint8_t v[FP_SIZE + 1u];
-        set_engine_of(f, ENGI_FM6);
-        pc(1, 4); frame();
-        ok = f->preset == 4 && f->p[P_E7] == 4 && fm6_slot[1] == 4u && f->p[P_E6] == 30;   /* PAD: F5, DTUN 30 */
-        bad += check("  FM6: 0..7 its presets (PC 4: PAD, SLOT F5, its DTUN)", ok);
-        pc(1, 8); frame();
-        ok = f->p[P_E7] == 4 && fm6_slot[1] == 4u;
-        fm6_bank_used = 1u | 1u << 5;
-        fm6_bank_read = pc_bank_read;
-        pc(1, 8); frame();
-        fm6_unpack(FM6_FACTORY[2], v);
-        ok &= f->p[P_E7] == (int16_t)(FM6_OWN + 1u) && fm6_slot[1] == FM6_OWN + 1u && pc_bank_k == 0u &&
-              !memcmp(v, fm6_patch[1], FP_SIZE) && f->p[P_E6] == 30 && f->preset == 4;
-        pc(1, 9); frame();
-        ok &= f->p[P_E7] == (int16_t)(FM6_OWN + 1u);
-        pc(1, 13); frame();
-        ok &= f->p[P_E7] == (int16_t)(FM6_OWN + 6u) && pc_bank_k == 5u;
-        pc(1, 8u + FM6_NBANK); frame();
-        ok &= f->p[P_E7] == (int16_t)(FM6_OWN + 6u);
-        pc(1, 0); frame();
-        ok &= f->p[P_E7] == 0 && fm6_slot[1] == 0u && f->p[P_E6] == 0;
-        fm6_bank_used = 0;
-        fm6_bank_read = 0;
-        bad += check("  FM6: 8.. the voice bank B1..B32 through SLOT (the rest stays), an empty or no bank ignored", ok);
-    }
+    was = *t;
+    pc(0, n); frame(); pc(0, 127); frame();
+    ok &= !memcmp(was.p, t->p, sizeof was.p) && t->preset == was.preset;
+    bad += check("  0.. the presets in PRESETS' order; past the last ignored", ok);
 
     /* ROUT */
     midi_test_reset();

@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
-/* MENU's rows and their settings: what ui_menu.c draws and steps, and what the editor reads and sets (editor_menu.c
- * MENU_DESC / MENU_SET). One apply path for both: menu_put. Grouped: the screen (COLOR, STYLE, LARGE, ANIM, LEDS; 1.1.5:
+/* MENU's rows and their settings: what ui_menu.c draws and steps. One apply path: menu_put. Grouped: the screen (COLOR, STYLE, LARGE, ANIM, LEDS; 1.1.5:
  * SCREEN OFF; 1.2: SCOPE; 1.3: HOME), the
  * controls (HOLD: the layer threshold, KNOB ACCEL, FX LATCH, BPM LOCK; 1.2: SCALE LEDS, the keys, STEP PREVIEW, CHORD
  * ENTRY; 1.5.5: SELECT, BPM or PAGE), the sound (SPEAKER EQ: FLAT LOWCUT BASS+,
@@ -150,18 +149,13 @@ static const char *const HOME_N[HV_COUNT] = {"SCOPE", "TRACKS", "LEVELS"};   /* 
 /* MENU > USB SERIAL (#67). The serial console is a developer tool (README: FELUCCA_CDC). ON (the default) presents it,
  * the descriptors byte for byte as before; OFF re-enumerates as audio + MIDI only, device class 0 (the bytes of a
  * FELUCCA_CDC=0 build): macOS 13-15 then attach their USB audio driver (with the console Apple's CDC composite driver
- * takes the device and the audio input never appears). USB-MIDI stays, and with it the editor, the update installer
+ * takes the device and the audio input never appears). USB-MIDI stays, and with it the update installer, the backup
  * and the soft key (SysEx on EP1). Applied at boot before USB starts (main.c: enumerated with it from the start, never
- * on then off) and while the menu is closed (ui_input: one re-enumeration when it closes, not one per KNOB 1 step).
- * A change from the editor (MENU_SET) waits 200 ms (menu_serial_at) so its reply leaves before the device drops off
- * the bus: the whole device re-enumerates, USB-MIDI and audio too */
-static uint32_t menu_serial_at;                        /* fm1_ms | 1 of the editor's change; 0 none */
+ * on then off) and while the menu is closed (ui_input: one re-enumeration when it closes, not one per KNOB 1 step):
+ * the whole device re-enumerates, USB-MIDI and audio too */
 static void usb_serial_apply(void)
 {
 #if FELUCCA_CDC
-    if (menu_serial_at && fm1_ms - (menu_serial_at & ~1u) < 200u)   /* (& ~1: at an even fm1_ms the | 1 was 1 ms ahead) */
-        return;
-    menu_serial_at = 0;
     usb_cdc_switch(FELUCCA_CDC_DEFAULT && !(ui_prefs & PREF_SERIAL_OFF));   /* (a FELUCCA_CDC_DEFAULT=0 build: off) */
 #endif
 }

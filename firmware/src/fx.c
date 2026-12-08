@@ -859,21 +859,13 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
     t->peak = pk;
 }
 
-/* a part's cost for the second core's split (mix_split, after Jangada's): its voices x its engine's cost per
- * voice (ENG_VCOST: the host's instructions per sample, tests/regress.c CPU at 8 notes held less the idle mix, over the
- * engine's voices), and the DIST, INSERT and sends while it sounds or its tail runs. ENGINES[] order; DIGITAL as FM6
- * when built, nothing when retired. An estimate: it only steers the split, the sound does not depend on it */
+/* a part's cost for the second core's split (mix_split, after Jangada's): its voices x ANALOG's cost per voice
+ * (ENG_VCOST: the host's instructions per sample, tests/regress.c CPU at 8 notes held less the idle mix, over the
+ * engine's voices), and the DIST, INSERT and sends while it sounds or its tail runs. An estimate: it only steers the
+ * split, the sound does not depend on it */
 #if FELUCCA_CPU2
 static uint16_t part_cost[NTRK];                        /* the last block's, per part */
-static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67, 70, 174, 144, 143, 189, 309, 113, 134,
-                                             181,
-#if FELUCCA_SLICE
-                                             129,
-#endif
-#if FELUCCA_ADPCM
-                                             168,      /* ADPCM (ORGAN, 1693 instructions / sample at 8 notes) */
-#endif
-};
+#define ENG_VCOST 163u
 #endif
 
 /* one synth part into the dry mix and the sends of sm (mx[0]; mx[1] on the second core); a part with no voice sounding costs
@@ -889,7 +881,7 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
     T_SPREAD(t) = t->p[P_SPRD] > 0 && (trk_vmode(t) == V_POLY || trk_vmode(t) == V_UNISON);   /* (SPREAD, mix_spread) */
 #if FELUCCA_CPU2
     nr = track_render(t, b, n);
-    part_cost[(uint32_t)(t - trk) % NTRK] = (uint16_t)(nr * ENG_VCOST[t->engine % NENGINES] + (nr || t->tail ? 60u : 0u));
+    part_cost[(uint32_t)(t - trk) % NTRK] = (uint16_t)(nr * ENG_VCOST + (nr || t->tail ? 60u : 0u));
     if (nr)
 #else
     if (track_render(t, b, n))

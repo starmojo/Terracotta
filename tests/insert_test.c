@@ -520,7 +520,7 @@ static int demos(const char *dir)
         FILE *f;
         uint32_t k;
         fresh(0, 0);
-        host_preset(&trk[1], ENGI_DRUM, 0);
+        host_perc(&trk[1]);
         for (i = 0; i < 16u; i++) {
             uint8_t nt = LINE[i];
             put_step(&trk[0], i, nt ? 1u : 0u, &nt, nt ? ST_NOTE : ST_REST, (i % 4u) == 2u ? SF_ACCENT : 0u);

@@ -58,16 +58,6 @@ static void fl_plain_window_init(void) {}
 #include "../firmware/src/upreset.c"
 #include "../firmware/src/project.c"
 
-enum { ED_UI_STATE = 34, ED_UI_SET, ED_UI_PALETTES, ED_FAV_GET, ED_FAV_SET };
-static uint8_t ed_rep[64];                        /* the reply's bytes (MENU_SET) */
-static uint32_t ed_repn;
-static void ed_b(uint32_t n) { if (ed_repn < sizeof ed_rep) ed_rep[ed_repn++] = (uint8_t)(n & 127u); }
-static void ed_v(int32_t n) { ed_b((uint32_t)(n + 8192)); ed_b((uint32_t)(n + 8192) >> 7); }
-static int32_t ed_rv(const uint8_t *a) { return (int32_t)(a[0] | (uint32_t)a[1] << 7) - 8192; }
-static void ed_str(const char *s, uint32_t n) { (void)s; (void)n; }
-#include "../firmware/src/editor_preferences.c"
-#include "../firmware/src/editor_menu.c"
-
 static int check(const char *what, int ok)
 {
     printf("persist: %-66s %s\n", what, ok ? "ok" : "FAIL");
@@ -98,129 +88,6 @@ static void reset(void)
     fail_after = -1;
     up_gen = erases = 0;
     irq_start_race = irq_races = 0;
-}
-
-/* ---- 1.0.3: the retired FM6 bank's patches move into the user presets on the first boot (up_fm6.c) ---- */
-static uint8_t mig_pre[0x100000];
-static fm6_bank_t mig_bank;
-
-static void mig_rec(up_bank_t *b, uint32_t i, uint32_t engine, int16_t slot, char tag)
-{
-    up_rec_t *r = &b->r[i];
-    uint32_t k;
-    memset(r, 0, sizeof *r);
-    r->used = UP_USED; r->ver = UP_VER; r->engine = (uint8_t)engine; r->np = P_COUNT;
-    r->name[0] = tag;
-    for (k = 0; k < P_COUNT; k++) up_set_value(r, k, param_desc_of(engine, k)->def);
-    up_set_value(r, P_E7, slot);
-    up_set_value(r, P_E0, (int16_t)(tag & 7));          /* (each record another sound) */
-}
-
-/* a 1.0.2 flash: user presets on B3 (slot 1), F2 (2), B5 empty (3), DRUM (4), B1 (18); the bank written twice */
-static void mig_setup(void)
-{
-    static up_bank_t b[2];
-    memset(nor, 0xFF, sizeof nor);
-    memset(b, 0, sizeof b);
-    for (uint32_t i = 0; i < 2u; i++) { b[i].magic = UP_BANK_MAGIC; b[i].rsize = sizeof(up_rec_t); b[i].nslot = UP_PER_BANK; }
-    mig_rec(&b[0], 0, ENGI_FM6, FM6_NFACTORY + 2, 'A');
-    mig_rec(&b[0], 1, ENGI_FM6, 1, 'B');
-    mig_rec(&b[0], 2, ENGI_FM6, FM6_NFACTORY + 4, 'C');
-    mig_rec(&b[0], 3, ENGI_DRUM, FM6_NFACTORY + 2, 'D');
-    mig_rec(&b[1], 1, ENGI_FM6, FM6_NFACTORY + 0, 'E');
-    st_save(OBJ_UPRESET0, &b[0], sizeof b[0]);
-    st_save(OBJ_UPRESET0 + 1, &b[1], sizeof b[1]);
-    memset(&mig_bank, 0, sizeof mig_bank);
-    mig_bank.magic = FM6_BANK_MAGIC; mig_bank.ver = 1; mig_bank.nslot = FM6_BANK_N; mig_bank.used = 1u | 1u << 2;
-    memcpy(mig_bank.v[2], FM6_FACTORY[4], FM6_PACKED); memcpy(mig_bank.v[2] + 118, "OLD BANK 1", 10);
-    st_save(OBJ_FM6BANK, &mig_bank, sizeof mig_bank);   /* A: an older bank */
-    memcpy(mig_bank.v[0], FM6_FACTORY[6], FM6_PACKED); memcpy(mig_bank.v[0] + 118, "NEW B1    ", 10);
-    memcpy(mig_bank.v[2] + 118, "NEW B3    ", 10);
-    st_save(OBJ_FM6BANK, &mig_bank, sizeof mig_bank);   /* B: the newest */
-}
-
-static void mig_boot(void)                               /* a power-on: RAM lost, the stores from flash */
-{
-    memset(up_bank, 0, sizeof up_bank);
-    memset(&upf, 0, sizeof upf);
-    up_boot();
-}
-
-/* the presets play what 1.0.2 played: slot 1 the newest B3, 18 B1, 2 F2, 3 init (an empty B5), DRUM none */
-static int mig_ok(void)
-{
-    uint8_t pk[FM6_PACKED];
-    return !upf_get(0, pk) && !memcmp(pk + 118, "NEW B3    ", 10) && !upf_get(17, pk) &&
-           !memcmp(pk + 118, "NEW B1    ", 10) && upf_get(1, pk) && upf_get(2, pk) && upf_get(3, pk);
-}
-
-static int mig_test(void)
-{
-    int bad = 0, ok = 1;
-    uint32_t cut, before, cuts = 0;
-    uint8_t pk[FM6_PACKED];
-    upf_t got;
-    reset();
-    mig_setup();
-    memcpy(mig_pre, nor, sizeof nor);
-    mig_boot();
-    bad += check("FM6 bank -> user presets: B slots get the bank's newest patches", mig_ok());
-    bad += check("  .. written into A (the bank's older copy); the bank's newest copy (B) still whole",
-                 st_load(OBJ_UPFM6, &got, sizeof got) == (int)sizeof got && !memcmp(&got, &upf, sizeof got) &&
-                     ((st_hdr_t *)(nor + 0x9F000))->type == OBJ_UPFM6 && st_load(OBJ_FM6BANK, &mig_bank, sizeof mig_bank) > 0 &&
-                     !memcmp(mig_bank.v[0] + 118, "NEW B1", 6));
-    up_load(0);
-    bad += check("  .. UP_LOAD 1 plays the bank's B3, SLOT OWN", !memcmp(fm6_patch[song.sel] + FP_NAME, "NEW B3    ", 10) &&
-                 TSEL->p[P_E7] == FM6_OWN);
-    up_load(1);
-    bad += check("  .. UP_LOAD 2 (F2) plays F2, SLOT F2", !memcmp(fm6_patch[song.sel] + FP_NAME, FM6_FACTORY[1] + 118, 10) &&
-                 TSEL->p[P_E7] == 1);
-    up_load(2);
-    bad += check("  .. UP_LOAD 3 (an empty B5) plays the init voice, as before",
-                 !memcmp(fm6_patch[song.sel] + FP_NAME, "INIT VOICE", 10) && TSEL->p[P_E7] == FM6_OWN);
-    before = erases;
-    mig_boot();
-    bad += check("  .. the next boot: done (no write), the same patches", mig_ok() && erases == before);
-    /* a power cut at every write step of the migration: the next boot ends with the same result */
-    for (cut = 0; cut < 64u && ok; cut++) {
-        memcpy(nor, mig_pre, sizeof nor);
-        fail_after = (int)cut;
-        mig_boot();                                      /* (writes stop at the cut: the rest fails) */
-        if (fail_after > 0) break;                       /* (this boot finished before the cut) */
-        fail_after = -1;
-        cuts++;
-        mig_boot();
-        ok &= mig_ok() && st_load(OBJ_UPFM6, &got, sizeof got) == (int)sizeof got;
-    }
-    memcpy(nor, mig_pre, sizeof nor);
-    erase_error = 1;
-    mig_boot();                                          /* a cut before the erase */
-    erase_error = 0;
-    mig_boot();
-    ok &= mig_ok();
-    bad += check("a power cut at any step of the migration loses nothing (the next boot redoes it)", ok && cuts >= 10u);
-    /* after it: a preset save writes the other sector (the bank's last copy); a cut there keeps the first copy */
-    memcpy(nor, mig_pre, sizeof nor);
-    fail_after = -1;
-    mig_boot();
-    trk[song.sel].eng_req = ENGI_FM6;
-    fm6_load_slot(song.sel, 3);
-    fail_after = (int)((sizeof(up_bank_t) + 255u) / 256u + 1u + 3u);   /* the preset bank's write passes, the patches' fails */
-    up_store(20, "CUT");
-    fail_after = -1;
-    mig_boot();
-    bad += check("a cut while a preset's patch is written: the others kept, that preset without one",
-                 mig_ok() && upf_get(20, pk));
-    up_store(20, "SAVED");
-    mig_boot();
-    bad += check("saved again: its patch, and the bank's sectors now both hold the patches object",
-                 mig_ok() && !upf_get(20, pk) && !memcmp(pk + 118, FM6_FACTORY[3] + 118, 10) &&
-                     ((st_hdr_t *)(nor + 0x9F000))->type == OBJ_UPFM6 && ((st_hdr_t *)(nor + 0xFE000))->type == OBJ_UPFM6);
-    memset(nor, 0xFF, sizeof nor);                        /* a device that never had a bank: nothing written */
-    before = erases;
-    mig_boot();
-    bad += check("no bank: nothing to move, nothing written", erases == before && upf_valid(&upf));
-    return bad;
 }
 
 /* ---- 1.2, Discussion #130: the autosave (project.c): written only when the music changed, stopped and idle 10 s, at
@@ -433,71 +300,6 @@ int main(void)
     up_rec_t r;
     reset();
     settings_init();
-    {
-        const uint8_t amber[] = {0, 2};
-        song.playing = 1;
-        bad += check("editor display change while playing is applied and reports deferred saving",
-                      ed_ui_set(amber, sizeof amber) == 4 && settings.palette == 2u && persist_pending == 1 && !erases);
-        song.playing = 0;
-        settings_poll();
-        bad += check("STOP commits the deferred palette setting",
-                      !persist_pending && erases == 1 && persist_saved.palette == palette_to_stored(2));
-        before = erases;
-        bad += check("repeating an unchanged editor preference succeeds without erasing",
-                      ed_ui_set(amber, sizeof amber) == 0 && erases == before);
-        erase_error = 1;
-        const uint8_t mono[] = {0, 0};
-        bad += check("editor reports failed saving while preserving the previous flash setting",
-                      ed_ui_set(mono, sizeof mono) == 3 && settings.palette == 0u && persist_pending == 2 &&
-                      persist_saved.palette == palette_to_stored(2));
-        erase_error = 0;
-        fm1_ms += 1000;
-        settings_poll();
-        bad += check("failed editor preference retries through the existing persistence path",
-                      !persist_pending && persist_saved.palette == palette_to_stored(0));
-        const uint8_t bold[] = {1, 1};
-        bad += check("the retired font weight is refused without a write", ed_ui_set(bold, sizeof bold) == 2);
-    }
-    {   /* MENU_SET (editor_menu.c): the same settings record, the same deferral, retry and idempotence */
-        const uint8_t leds_off[] = {4, 0, 64}, large_on[] = {2, 1, 64}, hold_06[] = {5, 3, 64}, eq_bass[] = {9, 2, 64};
-        persist_t q;
-        reset();
-        settings_init();
-        song.playing = 1;
-        ed_repn = 0; ed_menu_handle(ED_MENU_SET, leds_off, 3);
-        bad += check("MENU_SET while playing: applied, rc 4 (queued until STOP), no erase",
-                     ed_repn == 4 && ed_rep[0] == 4 && ed_rep[1] == 4 && settings_leds == LEDS_OFF && persist_pending == 1 && !erases);
-        song.playing = 0;
-        settings_poll();
-        bad += check("STOP commits the MENU setting (LEDS OFF in the settings record)",
-                     !persist_pending && erases == 1 && st_load(OBJ_SETTINGS, &q, sizeof q) == (int)sizeof q &&
-                     leds_from_stored(q.zoom) == LEDS_OFF);
-        ed_repn = 0; ed_menu_handle(ED_MENU_SET, large_on, 3);
-        ok = ed_rep[0] == 0 && (ui_prefs & PREF_LARGE);
-        ed_repn = 0; ed_menu_handle(ED_MENU_SET, hold_06, 3);
-        ok &= ed_rep[0] == 0 && settings_hold == 3u;
-        ed_repn = 0; ed_menu_handle(ED_MENU_SET, eq_bass, 3);
-        ok &= ed_rep[0] == 0 && st_load(OBJ_SETTINGS, &q, sizeof q) == (int)sizeof q && q.lowcut == 2u &&
-              hold_from_stored(q.bold) == 3u && (q.favorites.factory[15][30] & PREF_LARGE) && leds_from_stored(q.zoom) == LEDS_OFF;
-        bad += check("MENU_SET stopped: rc 0, saved at once (LARGE, HOLD, SPEAKER EQ), the others kept", ok);
-        before = erases;
-        ed_repn = 0; ed_menu_handle(ED_MENU_SET, hold_06, 3);
-        bad += check("repeating an unchanged MENU_SET: rc 0, no erase", ed_rep[0] == 0 && erases == before);
-        erase_error = 1;
-        ed_repn = 0; ed_menu_handle(ED_MENU_SET, leds_off, 3);   /* unchanged: still rc 0 (no write) */
-        ok = ed_rep[0] == 0;
-        {
-            const uint8_t leds_inv[] = {4, 3, 64};
-            ed_repn = 0; ed_menu_handle(ED_MENU_SET, leds_inv, 3);
-        }
-        ok &= ed_rep[0] == 3 && settings_leds == LEDS_INV && persist_pending == 2 && leds_from_stored(persist_saved.zoom) == LEDS_OFF;
-        bad += check("MENU_SET with a failing flash: applied, rc 3, the saved setting kept", ok);
-        erase_error = 0;
-        fm1_ms += 1000;
-        settings_poll();
-        bad += check("... and retried by the settings path", !persist_pending && leds_from_stored(persist_saved.zoom) == LEDS_INV);
-        settings_hold = HOLD_DEF; settings_leds = LEDS_DIM;
-    }
     reset();
     settings.palette = 3;
     settings.lowcut = 2;
@@ -723,7 +525,6 @@ int main(void)
     settings_save();
     bad += check("PLAY consumed before the settings snapshot defers the write",
                   irq_races == 3u && song.playing && !transport_req && persist_pending && erases == before);
-    bad += mig_test();
     bad += autosave_test();
     printf("%s\n", bad ? "PERSISTENCE TEST FAILED" : "persistence test passed");
     return bad != 0;

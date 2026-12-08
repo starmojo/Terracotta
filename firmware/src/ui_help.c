@@ -58,7 +58,6 @@ static const struct { const char *title, *hint; } HELP_PAGE[] = {
 #define H_HOME "[PRESETS]SOUND[HOME]HOLD: MENU"
 #define H_TERRA "[PRESETS]OSC1[ALGO]OSC2[REC]ECHO"
 #define H_LEVELS "[K1-4]T1-T4 LEVEL[HOME]HOLD: MENU"
-#define H_GRID "[KEYS]STEPS[K2]LANE[SEQ]DETAIL"
 /* a layer's (LAYER_*): what its footer row (LAYERS[].foot) does not say */
 static const char *const HELP_LAYER[LAYER_N] = {
     "", "[KEYS]BLACK: MUTES[FX]2 TAPS: LOCK", "[KEYS]SOLO MUTE FILL TAP[K1-4]LEVELS", "[KEYS]ROOT[K1-4]ROOT SCL CHORD",
@@ -76,8 +75,6 @@ static const char *help_page(void)
             return H_LEVELS;
         return !home_tracks() && terra_voice(TSEL) ? H_TERRA : H_HOME;
     }
-    if (grid_on() && !detail_on())
-        return H_GRID;
     t = cur_page()->title;
     if (sel_mode() != SEL_BPM && str_eq(t, "CLOCK"))   /* (1.5.5: SELECT steps the pages; 1.5.6: or plays) */
         return "[K1]TEMPO[GLO]HOLD: TAP";

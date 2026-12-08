@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
-/* Fuzz harness: random editor SysEx frames (with and without the header, any command, 0..1100 bytes, sometimes no
+/* Fuzz harness: random SysEx frames of the device protocol (with and without the header, any command, 0..1100 bytes, sometimes no
  * terminator) and raw USB-MIDI packets through the real usb.c / editor.c paths of the host build. run_tests.sh runs
  * it briefly under ASan / UBSan with a fixed seed.   fuzz_ed [ITERATIONS [SEED]] */
 #define EDITOR_TEST_NO_MAIN 1
@@ -45,7 +45,6 @@ int main(int argc, char **argv)
         }
         fm1_ms += 1u + rnd() % 40u;
         ed_service(); host_drain();
-        if (rnd() % 64u == 0) { host_wire_n = 0; ed_sync(); host_drain(); }
 
     }
     printf("fuzz ok: %u frames, %u raw packets\n", frames, raw);

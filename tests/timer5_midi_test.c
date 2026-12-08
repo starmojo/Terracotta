@@ -61,13 +61,13 @@ int main(void) {
     int bpm_min = 240, bpm_max = 40;
     ui_power_on(); ml_clear_all(); song.g[G_CLOCK] = 2; song.g[G_ROUTE] = ROUTE_TRACK;
     song.mch[0] = 0; song.mch[1] = 1; song.mch[2] = 2; song.mch[3] = 3;
-    set_engine_of(&trk[3], ENGI_DRUM); apply_preset_to(&trk[3], 4);
+    set_engine_of(&trk[3], 0); apply_preset_to(&trk[3], 8);
     for (uint32_t k = 0; k < NTRK; k++) {
         trk[k].p[P_SLEN] = 64; trk[k].p[P_SDIV] = 2;
         for (uint32_t i = 0; i < NSTEP; i++) trk[k].step[i] = (step_t){{(uint8_t)(k == 3 ? 38 : 60 + k)}, 1, ST_NOTE, 0, 100};
     }
     bad += check("learned CC controls an ANALOG parameter", ml_learn(12, 0, P_E4) == 1u);
-    bad += check("learned CC controls DRUM pan", ml_learn(13, 3, P_PAN) == 1u);
+    bad += check("learned CC controls part 4 pan", ml_learn(13, 3, P_PAN) == 1u);
     /* Exercise the full upstream MIDI Learn map on every incoming CC. */
     for (uint32_t i = 0, cc = 2; i < ML_N - 2; cc++) {
         if (!ml_free_cc(cc) || cc == 12 || cc == 13) continue;

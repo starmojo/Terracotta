@@ -4,7 +4,7 @@
  * (github.com/zednaked/jangada, GPL-3.0). Four parts of the same engine at once (every preset of every engine), and
  * mixes of different engines; every part with something that keeps state of its own while it renders: an INSERT, the
  * SLICER (part 1), SPREAD (part 2), the matrix with LFO S&H, which draws from the shared generator (parts 0 and 3),
- * ENV SYNC (part 0); and PHYS's model changed under a sounding note. Each scene is rendered on one core, and again with
+ * ENV SYNC (part 0). Each scene is rendered on one core, and again with
  * a thread as core 1 (tests/c1_host.h) taking every split of the parts in turn, the firmware's own choice
  * (mix_split) and fixed splits. The outputs must be bit for bit the same; built with -fsanitize=thread
  * (run_tests.sh TSAN=1), nothing two parts share may be touched by both at once.
@@ -16,7 +16,7 @@
 
 #define SECS 3u
 
-typedef struct { const char *name; uint8_t eng[NPART], pre[NPART]; uint8_t morph; } scen_t;
+typedef struct { const char *name; uint8_t eng[NPART], pre[NPART]; } scen_t;
 
 static int32_t peak[NPART];                         /* each part's loudest (track_t.peak), for the check */
 
@@ -76,8 +76,6 @@ static uint64_t render(const scen_t *sc, int dual, const char *mask)
                 for (i = 0; i < 3u; i++)
                     trk_note_off(&trk[k], base + CH[i]);
         }
-        if (sc->morph && ms == 600u)                /* PHYS: MODEL changed under a sounding note (phys_render) */
-            trk[0].p[P_E0] = (int16_t)((trk[0].p[P_E0] + 1) % PM_COUNT);
         mix_block(o, CTL);
         for (k = 0; k < NPART; k++)
             if (trk[k].peak > peak[k])
@@ -134,19 +132,10 @@ int main(void)
                 sc[n].eng[k] = (uint8_t)e;
                 sc[n].pre[k] = (uint8_t)((g * NPART + k) % ENGINES[e]->npresets);
             }
-            sc[n++].morph = 0;
+            n++;
         }
     }
-    sc[n++] = (scen_t){"PHYS FM6 ANALOG DRUM", {ENGI_PHYS, ENGI_FM6, 0, ENGI_DRUM}, {1, 4, 7, 0}, 0};
-    sc[n++] = (scen_t){"GRAIN NOISE VOICE LOFI", {8, 11, 5, 3}, {1, 4, 7, 10}, 0};
-    sc[n++] = (scen_t){"TRIO WHEEL PHASE FM6", {6, 7, 2, ENGI_FM6}, {1, 4, 7, 10}, 0};
-    sc[n++] = (scen_t){"PHYS morph + DRUM GRAIN ANALOG", {ENGI_PHYS, ENGI_DRUM, 8, 0}, {2, 1, 3, 5}, 1};
-#if FELUCCA_SLICE
-    sc[n++] = (scen_t){"SAMPLE SLICE GRAIN PHASE", {ENGI_SAMPLE, 13, 8, 2}, {2, 1, 3, 5}, 0};
-    sc[n++] = (scen_t){"SLICE FM6 SAMPLE DRUM", {13, ENGI_FM6, ENGI_SAMPLE, ENGI_DRUM}, {0, 2, 3, 4}, 0};
-#else
-    sc[n++] = (scen_t){"SAMPLE FM6 GRAIN PHASE", {ENGI_SAMPLE, ENGI_FM6, 8, 2}, {2, 1, 3, 5}, 0};
-#endif
+    sc[n++] = (scen_t){"TERRACOTTA PAD BASS PLUCK", {0, 0, 0, 0}, {TERRA_PRESET, 1, 2, 8}};
     for (i = 0; i < n; i++) {
         uint64_t ref;
         uint32_t m, bad = 0, quiet = 0, taken = 0, took = 0;

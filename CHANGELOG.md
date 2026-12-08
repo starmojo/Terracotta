@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Removed every engine except `ANALOG`: DIGITAL, PHASE, LOFI, SAMPLE, VOICE, TRIO, WHEEL, GRAIN, PHYS, DRUM, NOISE, FM6 and SLICE, with the bundled samples, the FM6 patch bank and the drum grid. All four parts start on ANALOG sounds; part 4 plays its beat as notes. The firmware package is about half its former size. See [Scope](SPEC.md#scope).
+- Removed the web editor. The device keeps only `INFO` and the full backup in its [USB protocol](web/DEVICE_PROTOCOL.md); the other SysEx commands, live sync and the editor's settings, MIDI learn and CUSTOM palette commands are gone.
+- Added **Restore from a backup** to the installer page. Backups are now `terracotta-backup` files with eight objects; Felucca archives are refused.
 - Added stage-wide HOLD on PLAY/STOP and KILL on ARP. Hold SAVE for the original transport and arpeggiator actions.
 - Documented the next development milestones and the current verification state in [the roadmap](SPEC.md#development-roadmap).
 - Added the Terracotta voice with two independently voiced oscillators, separate octave registers, a driven mixer, and two-note legato paraphony through a shared filter and amplifier.

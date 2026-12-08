@@ -141,21 +141,6 @@ static int len_edit(void)
     ok &= note_len(t, 3) == 1u && msg_is("NOTE AHEAD") && t->step[4].hit == 1u;
     bad += check("  a REST / TIE / empty step: KNOB 3 TIME (NOTE TIE REST); a REST keeping notes or hits is kept", ok);
 
-    ui_power_on();                                    /* the DRUM grid: KNOB 3 is still HIT */
-    song.sel = 3;
-    t = &trk[3];
-    track_defaults_steps(t);
-    t->p[P_SLEN] = 16;
-    go_page(GR_ROLL);
-    ui.cursor = 2;
-    ui.lane = 0;
-    frame();
-    grid_hit(t, 2, 0, 1);
-    turn(EN_K3, 1);
-    ok = drum_track(t) && t->step[3].time != ST_TIE && (step_lanes(&t->step[2]) & 1u);
-    turn(EN_K3, -1);
-    ok &= !(step_lanes(&t->step[2]) & 1u) && t->step[3].time != ST_TIE;
-    bad += check("  the DRUM grid: KNOB 3 HIT as before, no TIE written", ok);
     return bad;
 }
 
@@ -198,10 +183,6 @@ static int vel(void)
     n = play(t, 8, &off, v, 8);
     ok &= n == 1u && v[0] == 127u;
     bad += check("VEL plays: a step's 0 at 96, 50 at 50, an ACC step at 127", ok);
-    t->step[0] = (step_t){{0}, 0, ST_NOTE, 0, 40, 3, 2};          /* hits on lanes 1, 2; lane 2 accented */
-    n = play(t, 8, &off, v, 8);
-    ok = n == 2u && ((v[0] == 40u && v[1] == 127u) || (v[0] == 127u && v[1] == 40u));
-    bad += check("  a step's hits: the step's VEL, an accented one 127 (no velocity per lane)", ok);
 
     t = roll(0);
     for (n = 0; n < 16u; n += 4u)

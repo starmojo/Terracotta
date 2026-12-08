@@ -19,7 +19,18 @@ FUNCS = ESTIMATOR["FUNCS"]
 OPTIONAL = ESTIMATOR["OPTIONAL"]
 
 
+# The fixtures keep Felucca's function names (dv_out, phase_render ..; Terracotta has ANALOG only): tracked here
+# while they run, as FUNCS tracked them then
+FIXTURE_FUNCS = ["dv_out", "phase_render", "lofi_render", "sample_render", "formant_render", "trio_render", "trio_pass",
+                 "wheel_render", "grain_render", "grain_block"]
+
+
 class SpanFixtures(unittest.TestCase):
+    def setUp(self):
+        added = [n for n in FIXTURE_FUNCS if n not in FUNCS]
+        FUNCS.extend(added)                                  # (the estimator's own list: shared, not a copy)
+        self.addCleanup(lambda: [FUNCS.remove(n) for n in added])
+
     def test_real_pi32v2_listing(self):
         fns = ESTIMATOR["functions"](HERE / "target_budget_fixtures" / "real_pi32v2.dis")
         self.assertEqual(set(fns), {"dv_out"})

@@ -421,32 +421,6 @@ static int nudge(void)
         bad += check("  EDIT: back to 0 (the row goes)", ok && ev_list(rw) == n);
         t->p[P_SQNT] = 1;
     }
-    {   /* the DRUM grid on STEP: a step key held + the PRESETS knob; let go: the hit stays */
-        uint32_t k4;
-        song.sel = 3;
-        t = &trk[3];
-        track_defaults_steps(t);
-        t->p[P_SLEN] = 16;
-        t->p[P_SQNT] = 0;
-        go_home();
-        open_family(FAM_SEQ);
-        frame();
-        grid_hit(t, 4, 0, 1);
-        k4 = key_at(0, 4);
-        uint32_t cur;
-        fm1_in.notes |= 1u << k4; host_notes |= 1u << k4; frame();
-        cur = ui.cursor;
-        turn(EN_PRESET, -1); turn(EN_PRESET, -1);
-        ok = step_nudge(&t->step[4]) == -2 && msg_is("NUDGE -2") && ui.cursor == cur;
-        fm1_in.notes &= ~(1u << k4); frame();
-        ok &= (t->step[4].hit & 1u) != 0u;
-        turn(EN_PRESET, 1);
-        ok &= ui.cursor == cur + 1u && step_nudge(&t->step[4]) == -2;
-        bad += check("STEP (the grid): a step held + PRESETS: its NUDGE (-2); let go, the hit stays; alone, the cursor", ok);
-        hold(B_SAVE);
-        bad += check("  SAVE held: that turn undone (one undo), the hit kept", step_nudge(&t->step[4]) == 0 &&
-                     (t->step[4].hit & 1u) != 0u);
-    }
     return bad;
 }
 
@@ -614,11 +588,11 @@ static int formats(void)
     ok = old_pack(v8, &a, OLD_FUN8, 91u) == sizeof v8 && proj_import(&b, v8, sizeof v8) && !memcmp(&a, &b, sizeof a);
     bad += check("FUN8 (1.0.x, 91 parameters): exactly the project", ok);
     for (k = 0; k < NTRK; k++)
-        memcpy(a.fm6[k], FM6_INIT, FM6_PACKED);
+        memset(a.rsv_fm6[k], 0, PROJ_RSV_TRK);
     a.g[G_RTYPE] = 1;                                /* (a FUN7 knew ROOM and SPRING: above, the old drum channel) */
     a.sum = proj_sum(&a);
     ok = old_pack(v7, &a, OLD_FUN7, 91u) == sizeof v7 && proj_import(&b, v7, sizeof v7) && !memcmp(&a, &b, sizeof a);
-    bad += check("FUN7 (91 parameters): exactly the project, the init patches", ok);
+    bad += check("FUN7 (91 parameters): exactly the project", ok);
     for (i = 0; i < 2u; i++) {                        /* a retained slot of 3840 holding the older records */
         static project_store_t slot;
         memset(&slot, 0xA5, sizeof slot);

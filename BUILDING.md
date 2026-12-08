@@ -107,7 +107,7 @@ python3 -m http.server -d build/emu 8790     # open http://localhost:8790/
 `web/emu/felucca_web.c` builds the firmware's sources as the host tests do, against a simulated FM-1, and
 Emscripten compiles it to WebAssembly (`build/emu/felucca.wasm`, with `index.html`, `worklet.js` and the font in `fonts/`).
 It is a demo: the page keeps the flash's storage sectors (projects, user presets, settings) in the browser; USB (audio,
-MIDI out, the editor, updates), TRS MIDI and the user sample slots are not emulated. A build of it is on the site:
+MIDI out, the backup, updates), TRS MIDI and the user sample slots are not emulated. A build of it is on the site:
 <https://hugelton.github.io/Felucca/webapp/try/>.
 
 ## Tests
@@ -116,21 +116,17 @@ MIDI out, the editor, updates), TRS MIDI and the user sample slots are not emula
 tests/run_tests.sh
 ```
 
-Runs the firmware's host-side unit and regression tests and, with Node.js, the installer/editor tests (and, with Emscripten too, the browser demo's). Run it after `./build.sh`
+Runs the firmware's host-side unit and regression tests and, with Node.js, the installer's tests (and, with Emscripten too, the browser demo's). Run it after `./build.sh`
 (it uses `build/` and needs `AC79_SDK` set as for the build). The suites cover flash storage,
 user presets, projects of every format, backup, the keys and knobs, MIDI (USB, TRS, clock,
 control), USB audio, the update entry and loader, the command-line installer, the UI (the real
 drawing code against stubs: every screen in every palette is rendered and checked for clipped or
-overlapping text; PNGs land in `build/ui_new/`), every engine (DRUM, NOISE, PHYS, FM6, SLICE, the
-DIGITAL conversion), the chord keys, the modulation matrix, the FX layer, the reverbs, the SLICER
-and swing. With `DAISYSP` pointing at a DaisySP checkout, the PHYS models are also compared with
-their floating-point originals; without it that test is skipped. Likewise with `SNES_SPC` pointing at a
-snes_spc 0.9.0 checkout, the ADPCM engine's voice is compared sample for sample with its `SPC_DSP.cpp`
-(`tests/adpcm_ref.cpp`, needs `c++`); without it the rest of the ADPCM test runs. Felucca-Engines' own test
+overlapping text; PNGs land in `build/ui_new/`), the ANALOG engine and the Terracotta voice, the chord keys, the modulation matrix, the FX layer, the reverbs, the SLICER
+and swing. Felucca-Engines' own test
 (`firmware/engines/tests/run.sh`) runs too, and its standalone host is built once more with Felucca's tables
 against the same golden renders.
 
-The regression suite (`tests/regress.c`) renders every engine and preset and compares a
+The regression suite (`tests/regress.c`) renders every ANALOG preset and compares a
 hash of each render with `tests/golden.txt`; it also checks levels, voices and the CPU
 cost (`tests/cpu_baseline.txt`, `tests/target_budget.txt`). After an intended change of
 the sound, `GOLDEN_UPDATE=1 sh tests/run_tests.sh` rewrites the hashes; `BUDGET_UPDATE=1`

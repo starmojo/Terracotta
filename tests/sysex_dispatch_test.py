@@ -155,9 +155,9 @@ static int unknown(uint32_t race)
     if (!rounds(race)) return 1;
     if (host_wire_n || sx_ready || sx_busy) { puts("FAIL: unknown frame not discarded cleanly"); return 1; }
     /* Cleanup must also leave room for the next legitimate editor request. */
-    editor_frame(ED_DESC, 0, 29);
+    editor_frame(ED_BACKUP_PUT, 3, 2);
     publish_frame();
-    if (!rounds(0) || host_wire_n < 8u || host_wire[4] != ED_DESC || host_wire[5] || host_wire[6] != 29u) {
+    if (!rounds(0) || host_wire_n < 8u || host_wire[4] != ED_BACKUP_PUT || host_wire[5] != 3u || host_wire[6] != 2u) {
         puts("FAIL: unknown frame blocks the next editor request");
         return 1;
     }
@@ -168,8 +168,8 @@ int main(int argc, char **argv)
 {
     if (argc != 2) return 2;
     switch (atoi(argv[1])) {
-    case 0: return editor_race(ED_DESC, 0, 29);
-    case 1: return editor_race(ED_TRACK_STEP, 0, 50);
+    case 0: return editor_race(ED_BACKUP_PUT, 3, 2);      /* (an abort without a session: rc 5, no flash) */
+    case 1: return editor_race(ED_BACKUP_PUT, 3, 7);
     case 2: return identity(0);
     case 3: return identity(1);
     case 4: return unknown(0);
@@ -253,12 +253,12 @@ class SysexDispatch(unittest.TestCase):
         mutant = self.source.replace(self.services, unsafe, 1)
         executable, _, _ = self.compile_source(mutant, "unconditional-ota")
         results = []
-        for case, cmd, argument in ((0, 5, 29), (1, 30, 50)):
+        for case, cmd, argument in ((0, 67, 2), (1, 67, 7)):
             with self.subTest(case=case):
                 result = subprocess.run([str(executable), str(case)], capture_output=True, text=True)
                 (self.out / f"unconditional-ota-{case}.log").write_text(result.stdout + result.stderr)
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                self.assertRegex(result.stdout, rf"cmd {cmd} \[0,{argument}\].*expected [1-9][0-9]* bytes, got 0")
+                self.assertRegex(result.stdout, rf"cmd {cmd} \[3,{argument}\].*expected [1-9][0-9]* bytes, got 0")
                 results.append({"case": case, "exit_code": result.returncode, "output": result.stdout})
         # The negative is a lost editor reply, not a generally broken OTA/USB fixture.
         for case in (2, 3, 4, 5):

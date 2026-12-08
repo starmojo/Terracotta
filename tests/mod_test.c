@@ -10,9 +10,9 @@
  * 3. MIDI: CC1 / CC11 / CC121 and channel aftertouch over USB (packets) and TRS (bytes, running status) reach
  *    the matrix of the channel's track (ch 1..4 the parts, others ignored with ROUT CH1-4; with ROUT SEL every
  *    channel the selected track).
- * 4. cost: instructions per sample (kernel-counted) of the heaviest PHYS preset and of a 4-part mix with every
+ * 4. cost: instructions per sample (kernel-counted) of the heaviest ANALOG preset and of a 4-part mix with every
  *    slot of every part active, against the same with the matrix off; fails above MOD_COST_MAX.
- * 5. demos: LFO -> CUT, VEL -> AMP, MODW -> VIB, LFO -> TRIO PW, AT -> WHEEL DRV as WAVs in DEMO_DIR. */
+ * 5. demos: LFO -> CUT, VEL -> AMP, MODW -> VIB, LFO -> RES, AT -> DRV as WAVs in DEMO_DIR. */
 #define main hostsim_main
 #include "hostsim.c"
 #undef main
@@ -52,14 +52,6 @@ static void slot(track_t *t, uint32_t k, int32_t s, int32_t d, int32_t a)
     t->p[P_M1AMT + 3u * k] = (int16_t)a;
 }
 
-static uint32_t eng_by_name(const char *n)
-{
-    uint32_t e;
-    for (e = 0; e < NENGINES; e++)
-        if (str_eq(ENGINES[e]->name, n))
-            return e;
-    return 0;
-}
 static uint32_t edit_by_label(uint32_t e, const char *l, uint32_t fallback)   /* E index 0..7 */
 {
     uint32_t k;
@@ -174,7 +166,7 @@ static void test_math(void)
     int32_t lfo;
     vmod_t m;
     voice_t *v;
-    uint32_t e_trio, k_pw;
+    uint32_t k_res;
 
     /* per-track sources on per-voice destinations */
     fresh(0, 0);
@@ -256,8 +248,8 @@ static void test_math(void)
     /* clamping of the per-voice sums */
     fresh(0, 0);
     lfo_at(t, 32767);
-    for (k_pw = 0; k_pw < 4u; k_pw++)
-        slot(t, k_pw, MS_LFO, k_pw < 2u ? MD_CUT : MD_PITCH, 63);
+    for (k_res = 0; k_res < 4u; k_res++)
+        slot(t, k_res, MS_LFO, k_res < 2u ? MD_CUT : MD_PITCH, 63);
     trk_note_on(t, 120, 100);
     lfo_at(t, 32767);                              /* (a note-on restarts the LFO and its FADE) */
     mod_begin(t);
@@ -312,25 +304,24 @@ static void test_math(void)
     check("every per-block value restored", t->p[P_DIST] == 64 && t->p[P_CHOR] == 64 && t->p[P_LRATE] == 100 && t->p[P_LD_PIT] == 0);
 
     /* an engine parameter: its descriptor's range */
-    e_trio = eng_by_name("TRIO");
-    k_pw = edit_by_label(e_trio, "PW", 7);
-    fresh(e_trio, 0);
+    k_res = edit_by_label(0, "RES", 5);
+    fresh(0, 4);                                   /* ANALOG ACID */
     lfo_at(t, 32767);
-    t->p[P_E0 + k_pw] = 100;
-    slot(t, 0, MS_LFO, MD_E1 + (int32_t)k_pw, 40);
+    t->p[P_E0 + k_res] = 100;
+    slot(t, 0, MS_LFO, MD_E1 + (int32_t)k_res, 40);
     mod_begin(t);
-    check("LFO -> TRIO PW: clamped to its range (0..127)", t->p[P_E0 + k_pw] == 127);
+    check("LFO -> RES: clamped to its range (0..127)", t->p[P_E0 + k_res] == 127);
     mod_end(t);
-    t->p[P_E0 + 1] = 0;                            /* INT2: -24..24 */
+    t->p[P_E0 + 1] = 100;                          /* DTN: 0..127 */
     slot(t, 0, MS_MODW, MD_E1 + 1, -32);
     t->mw = 127;
     mod_begin(t);
-    check("MODW -> E2 -32: half its range down (TRIO INT2 -24..24: -24)",
-          t->p[P_E0 + 1] == (((((127 * 258) * -32) >> 6) * (ENGINES[e_trio]->edit[1].max - ENGINES[e_trio]->edit[1].min)) >> 15) &&
-          t->p[P_E0 + 1] < -10);
+    check("MODW -> E2 -32: half its range down (DTN 100: 36)",
+          t->p[P_E0 + 1] == 100 + (((((127 * 258) * -32) >> 6) * (ENGINES[0]->edit[1].max - ENGINES[0]->edit[1].min)) >> 15) &&
+          t->p[P_E0 + 1] < 50);
     mod_end(t);
-    check("the engine parameters restored", t->p[P_E0 + k_pw] == 100 && t->p[P_E0 + 1] == 0);
-    check("DST names: E1..E8 by the engine's labels", str_eq(mod_dst_name(t, MD_E1 + (int32_t)k_pw), "PW") &&
+    check("the engine parameters restored", t->p[P_E0 + k_res] == 100 && t->p[P_E0 + 1] == 100);
+    check("DST names: E1..E8 by the engine's labels", str_eq(mod_dst_name(t, MD_E1 + (int32_t)k_res), "RES") &&
                                                           str_eq(mod_dst_name(t, MD_CUT), "CUT"));
 
     /* per-voice sources on a per-block destination: the latest note-on */
@@ -481,9 +472,9 @@ static double cost(const uint8_t parts[NPART][3], int on)
 
 static void test_cost(void)
 {
-    uint32_t e_phys = eng_by_name("PHYS"), pp = preset_by_name(e_phys, "BOWED METAL");
-    uint8_t phys[NPART][3] = {{(uint8_t)e_phys, (uint8_t)pp, 8}}, idle[NPART][3] = {{0}};
-    uint8_t mix[NPART][3] = {{1, 0, 8}, {2, 0, 8}, {(uint8_t)e_phys, (uint8_t)pp, 4}, {6, 0, 4}};
+    uint32_t pp = preset_by_name(0, "SQR BASS");
+    uint8_t phys[NPART][3] = {{0, (uint8_t)pp, 8}}, idle[NPART][3] = {{0}};
+    uint8_t mix[NPART][3] = {{0, TERRA_PRESET, 8}, {0, 1, 8}, {0, (uint8_t)pp, 4}, {0, 8, 4}};
     double c_idle, c0, c1, m0, m1;
     if (!instr_now()) {
         printf("mod: cost: no instruction counter on this host (proc_pid_rusage), skipped\n");
@@ -498,12 +489,12 @@ static void test_cost(void)
         if (d < m0) m0 = d;
         if (e < m1) m1 = e;
     }
-    printf("mod: cost: PHYS %s (plays 4 voices): %.0f -> %.0f instructions / sample with 4 slots (+%.0f, +%.1f %% of "
-           "the part over the idle mix %.0f)\n", ENGINES[e_phys]->presets[pp].name, c0, c1, c1 - c0,
+    printf("mod: cost: ANALOG %s (plays 8 voices): %.0f -> %.0f instructions / sample with 4 slots (+%.0f, +%.1f %% of "
+           "the part over the idle mix %.0f)\n", ENGINES[0]->presets[pp].name, c0, c1, c1 - c0,
            (c1 - c0) * 100 / (c0 - c_idle), c_idle);
-    printf("mod: cost: 4 parts (DIGITAL / its FM6 conversion 8 + PHASE 8 + PHYS 4 + TRIO 4 asked, the budget plays 8), every slot of "
+    printf("mod: cost: 4 parts (TERRACOTTA 8 + SOFT PAD 8 + SQR BASS 4 + PLUCK 4 asked, the budget plays 8), every slot of "
            "every part active: %.0f -> %.0f (+%.1f %%)\n", m0, m1, (m1 - m0) * 100 / m0);
-    check("cost: 4 active slots add at most a few percent (PHYS part, the 4-part mix)",
+    check("cost: 4 active slots add at most a few percent (SQR BASS part, the 4-part mix)",
           (c1 - c0) * 100 / (c0 - c_idle) <= MOD_COST_MAX && (m1 - m0) * 100 / m0 <= MOD_COST_MAX);
 }
 
@@ -530,7 +521,7 @@ static void demo_blocks(FILE *f, uint32_t n)
 
 static int demos(const char *dir)
 {
-    uint32_t e, k, n = 0;
+    uint32_t k, n = 0;
     FILE *f;
     track_t *t = &trk[0];
     /* LFO -> CUT: ANALOG SAW LEAD, a held chord, a slow sine LFO opens and closes the filter */
@@ -549,8 +540,8 @@ static int demos(const char *dir)
         fclose(f);
         n++;
     }
-    /* VEL -> AMP: DIGITAL E.PIANO (without FELUCCA_FM4: converted, FM6), the same note at velocities 10 .. 127, twice as much dynamics */
-    fresh(1, 0);
+    /* VEL -> AMP: ANALOG SINE KEY, the same note at velocities 10 .. 127, twice as much dynamics */
+    fresh(0, preset_by_name(0, "SINE KEY"));
     slot(t, 0, MS_VEL, MD_AMP, 63);
     slot(t, 1, MS_VEL, MD_CUT, 30);
     if ((f = demo_open(dir, "vel_amp", 16u * (FS / 4u / CTL) * CTL + FS / CTL * CTL))) {
@@ -563,9 +554,8 @@ static int demos(const char *dir)
         fclose(f);
         n++;
     }
-    /* MODW -> VIB: LOFI WAVE LEAD, the mod wheel (CC1) rises over 4 s: vibrato from none to deep */
-    e = eng_by_name("LOFI");
-    fresh(e, preset_by_name(e, "WAVE LEAD"));
+    /* MODW -> VIB: ANALOG SAW LEAD, the mod wheel (CC1) rises over 4 s: vibrato from none to deep */
+    fresh(0, preset_by_name(0, "SAW LEAD"));
     t->p[P_LRATE] = 70;
     t->p[P_LD_PIT] = 0;
     t->p[P_LFADE] = 0;
@@ -582,15 +572,14 @@ static int demos(const char *dir)
         fclose(f);
         n++;
     }
-    /* LFO -> TRIO PW: TRIO ARP LEAD's pulse width swept by a triangle LFO */
-    e = eng_by_name("TRIO");
-    fresh(e, preset_by_name(e, "ARP LEAD"));
+    /* LFO -> RES: ANALOG ACID's resonance swept by a triangle LFO */
+    fresh(0, preset_by_name(0, "ACID"));
     t->p[P_LRATE] = 45;
     t->p[P_LWAVE] = 1;
     t->p[P_AMODE] = 0;
     t->p[P_VOICE] = V_POLY;
-    slot(t, 0, MS_LFO, MD_E1 + (int32_t)edit_by_label(e, "PW", 7), 40);
-    if ((f = demo_open(dir, "lfo_trio_pw", 5u * FS / CTL * CTL))) {
+    slot(t, 0, MS_LFO, MD_E1 + (int32_t)edit_by_label(0, "RES", 5), 40);
+    if ((f = demo_open(dir, "lfo_res", 5u * FS / CTL * CTL))) {
         trk_note_on(t, 57, 100);
         demo_blocks(f, 4u * FS / CTL);
         trk_note_off(t, 57);
@@ -598,12 +587,11 @@ static int demos(const char *dir)
         fclose(f);
         n++;
     }
-    /* AT -> WHEEL DRV: an organ chord, channel aftertouch pushes the drive up and down */
-    e = eng_by_name("WHEEL");
-    fresh(e, 0);
-    slot(t, 0, MS_AT, MD_E1 + (int32_t)edit_by_label(e, "DRV", 6), 63);
+    /* AT -> DRV: a SOFT PAD chord, channel aftertouch pushes the drive up and down */
+    fresh(0, preset_by_name(0, "SOFT PAD"));
+    slot(t, 0, MS_AT, MD_E1 + (int32_t)edit_by_label(0, "DRV", 6), 63);
     slot(t, 1, MS_AT, MD_CUT, 20);
-    if ((f = demo_open(dir, "at_wheel_drv", 6u * FS / CTL * CTL))) {
+    if ((f = demo_open(dir, "at_drv", 6u * FS / CTL * CTL))) {
         trk_note_on(t, 48, 100);
         trk_note_on(t, 55, 100);
         trk_note_on(t, 64, 100);
@@ -620,7 +608,7 @@ static int demos(const char *dir)
         fclose(f);
         n++;
     }
-    printf("mod: %u demos in %s (lfo_cut, vel_amp, modw_vib, lfo_trio_pw, at_wheel_drv)\n", n, dir);
+    printf("mod: %u demos in %s (lfo_cut, vel_amp, modw_vib, lfo_res, at_drv)\n", n, dir);
     return n == 5u;
 }
 

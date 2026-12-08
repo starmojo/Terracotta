@@ -17,12 +17,6 @@ static uint8_t *fav_bit(uint32_t engine, uint32_t preset, uint8_t *mask)   /* th
         *mask = (uint8_t)(1u << (preset % 8u));
         return &favorites.factory[engine][preset / 8u];
     }
-#if FELUCCA_ADPCM
-    if (engine == ENGI_ADPCM && preset < 8u) {
-        *mask = (uint8_t)(1u << preset);
-        return &favorites.factory[15][13];
-    }
-#endif
     return 0;
 }
 static int favorite_has(uint32_t engine, uint32_t preset)
@@ -53,7 +47,8 @@ static int favorite_set(uint32_t engine, uint32_t preset, int on)
 
 /* MENU > DISPLAY > COLOR's last value, CUSTOM (1.6, #244, Discussion #239): a palette of the user's, five RGB565 colours
  * (color1 color2 color3 primary secondary, 16 bits little endian) in favorites.factory[15][0..9], flags in [12] (bit 0: one is
- * stored, bit 1: it is the palette in use, bit 2: the 1.7 layout), set from the editor (PALETTE_SET, editor_palette.c) and saved with the settings. settings.palette
+ * stored, bit 1: it is the palette in use, bit 2: the 1.7 layout), saved with the settings. Felucca's editor set it (PALETTE_SET); Terracotta has no editor,
+ * so only settings that already hold one (a restored backup) offer it. settings.palette
  * stays a built-in palette (the one in use before, or after): firmware before 1.6 shows that and keeps the bytes. The value
  * is in COLOR only while one is stored. Zero (every older setting) = none */
 #define ui_cpal (&favorites.factory[15][0])
@@ -88,15 +83,4 @@ static void palette_apply(void)
     } else {
         palette_set(settings.palette % NPALETTES);
     }
-}
-
-/* the five colours into the settings' bytes (stored; not yet the palette in use: palette_choose / palette_apply) */
-static void cpal_store(const uint16_t *c)
-{
-    uint32_t i;
-    for (i = 0; i < 5u; i++) {
-        ui_cpal[2u * i] = (uint8_t)c[i];
-        ui_cpal[2u * i + 1u] = (uint8_t)(c[i] >> 8);
-    }
-    ui_cpal_flags |= CPAL_STORED | CPAL_V2;
 }

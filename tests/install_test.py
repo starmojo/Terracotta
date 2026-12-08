@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
 """tools/fm1_install.py against a simulated FM-1 (no hardware, no mido).
-The fake device is the one in web/test_web.mjs: identity on the handshake,
+The fake device is the one in web/test_update.mjs: identity on the handshake,
 then "device asks, host answers" reads of the logical image. Run from the repo root:
   python3 tests/install_test.py
 Also checks logical_image/product_of against web/fm1pkg.js (needs node and
@@ -211,14 +211,6 @@ def installs():
     rc, out, err = cli(["--info"], dev)
     ok(rc == 0 and "FM-1_905" in out and not any(c in out for c in "\x1b\x07"),
        "--info: control bytes in the device's identity are not printed")
-    import fm1_sample_upload as U
-    lines = U.slot_info([3, 80, 2, 0x41, 0x1B, 0x5B, 0x32, 0x4A, 0, 40, 0, 0, 0, 0, 0, 0])
-    ok(lines[0] == "USR1: 2 zones, A?[2J, 40 KiB" and lines[1] == "USR2: empty", "sample upload: slot names printable only")
-    try:
-        U.slot_info([3, 80, 2, 0x41])
-        ok(False, "sample upload: a malformed SMP_INFO reply is an error")
-    except ValueError:
-        ok(True, "sample upload: a malformed SMP_INFO reply is an error")
 
 
 def errors():

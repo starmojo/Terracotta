@@ -5,7 +5,7 @@
  *   blocker); LOWCUT cuts below ~110 Hz (12 dB/oct), BASS+ below ~220 Hz; both leave 1 kHz and up alone.
  *   BASS+: a 55 Hz tone gains energy at 250 Hz..1 kHz, the sub is cut, the output settles back to 0 after the
  *   tone and nothing reaches full scale.
- * #180 (BASS+ distorted a kick): a full-scale kick pattern (the DRUM voices KICK PUNCH / ROUND, 4 hits, at full scale
+ * #180 (BASS+ distorted a kick): a full-scale kick pattern (two synthetic kicks, PUNCH / ROUND, 4 hits, at full scale
  *   and twice that: a loud mix) through each mode. BASS+ keeps the samples off the rails (under 30000: the soft clip
  *   tops out at 31600) with no flat tops, and leaves the limiter no busier than LOWCUT (its envelope's peak at most
  *   +0.5 dB): the harmonics of 1.4 peaked at 1.5 .. 3.5 x the kick itself, and the limiter pulled the whole mix down
@@ -64,32 +64,33 @@ static void master_reset(uint32_t mode)
 
 #define HD_MAX -9.0       /* the harmonics' energy against the kick's, dB (1.4: -5.0 .. -6.2) */
 /* #180: a kick pattern (4 hits, one each 0.5 s) at 1 and 2 x full scale through each mode; fails counted */
+/* a synthetic kick (Felucca's DRUM voices are gone; tuned near their PUNCH / ROUND, which LOWCUT and BASS+ were set
+ * against): a sine gliding from f0 down to f1, decaying, one hit each 0.5 s;
+ * PUNCH short and high, ROUND longer and lower; its peak 1 */
+static void kick_render(float *f, uint32_t type)
+{
+    static const double F0[2] = {160.0, 120.0}, F1[2] = {50.0, 55.0}, TP[2] = {0.03, 0.06}, TA[2] = {0.18, 0.35};
+    double ph = 0, pk = 1e-9;
+    uint32_t i;
+    for (i = 0; i < 2u * FS; i++) {
+        double t = (double)(i % (FS / 2u)) / FS;
+        if (i % (FS / 2u) == 0u)
+            ph = 0;
+        ph += 2.0 * M_PI * (F1[type] + (F0[type] - F1[type]) * exp(-t / TP[type])) / FS;
+        f[i] = (float)(exp(-t / TA[type]) * sin(ph));
+        pk = fabs(f[i]) > pk ? fabs(f[i]) : pk;
+    }
+    for (i = 0; i < 2u * FS; i++)
+        f[i] = (float)(f[i] / pk);
+}
+
 static uint32_t kick_pattern(void)
 {
     static const char *const NAME[2] = {"PUNCH", "ROUND"};
     static float f[2 * FS];
-    static dv_coef_t c;
-    static dv_voice_t v;
-    static dv_metal_t mb;
-    uint32_t type, gi, mode, i, k, fails = 0;
+    uint32_t type, gi, mode, i, fails = 0;
     for (type = 0; type < 2u; type++) {
-        dv_param_t p;
-        int32_t y[CTL], m[CTL], pk = 1;
-        dv_default(&p, type);
-        dv_setup(&c, &p);
-        dv_init(&v, c.type);
-        memset(&mb, 0, sizeof mb);
-        dv_metal_tune(&mb, &c);
-        for (i = 0; i < 2u * FS; i += CTL) {
-            if (i % (FS / 2u) < CTL)
-                dv_trigger(&v);
-            dv_metal_run(&mb, m, CTL);
-            dv_run(&c, &v, m, y, CTL);
-            for (k = 0; k < CTL; k++) {
-                f[i + k] = (float)y[k];
-                pk = abs(y[k]) > pk ? abs(y[k]) : pk;
-            }
-        }
+        kick_render(f, type);
         for (gi = 1; gi <= 2u; gi++) {
             int32_t env[3], peak = 0;
             double ein, eb, hd;
@@ -100,7 +101,7 @@ static uint32_t kick_pattern(void)
                 master_reset(mode);
                 env[mode] = 0;
                 for (i = 0; i < 2u * FS; i++) {
-                    int32_t l = (int32_t)(f[i] * 32767.0f * (float)gi / (float)pk), r = l;
+                    int32_t l = (int32_t)(f[i] * 32767.0f * (float)gi), r = l;
                     master_out(&l, &r);
                     env[mode] = lim_env > env[mode] ? lim_env : env[mode];
                     if (mode == 2u) {
@@ -113,7 +114,7 @@ static uint32_t kick_pattern(void)
             }
             master_reset(2);
             for (i = 0, ein = eb = 0; i < 2u * FS; i++) {   /* the harmonics alone, against the kick */
-                int32_t l = (int32_t)(f[i] * 32767.0f * (float)gi / (float)pk), h = spk_bass(l);
+                int32_t l = (int32_t)(f[i] * 32767.0f * (float)gi), h = spk_bass(l);
                 ein += (double)l * l;
                 eb += (double)h * h;
             }
