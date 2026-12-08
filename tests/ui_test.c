@@ -9,8 +9,8 @@
  *              LOAD; over the user's steps the REPLACE? dialog (OCT- / OCT+); the PRESETS hint.
  *   UNDO       a load keeps a copy of the track; SAVE held swaps back what the loads changed (again:
  *              redo); browsing keeps the copy from before the first load; power-on and projects: none.
- *   REC        a tap on every screen arms the selected track and starts PLAY, without navigation.
- *              Long REC never clears. On STEP, armed and playing: keys do not write the
+ *   REC        holds the delay throw. SAVE + REC arms the selected track without navigation.
+ *              Holding both opens recording tools. On STEP, armed and playing: keys do not write the
  *              cursor step. With the ARP on, the arp's notes are recorded, not the keys.
  *   MIDI IN    MENU > MIDI > MIDI IN (ROUT): CH1-4 (channels 5..16 ignored) / SEL, note-offs follow their note-ons.
  *   SAVE       refused while playing ("STOP TO SAVE"); a used slot asks OVERWRITE? (OCT+ / OCT-).
@@ -165,7 +165,7 @@ static int check(const char *what, int ok)
 }
 
 /* main.c felucca_init */
-static void ui_power_on(void)
+static void ui_power_on_sound(uint32_t preset)
 {
     uint32_t i;
     memset(trk, 0, sizeof trk);
@@ -196,7 +196,7 @@ static void ui_power_on(void)
         track_t *t = &trk[i];
         track_defaults(t);
         set_engine_of(t, TRK_DEF[i][0]);
-        apply_preset_to(t, TRK_DEF[i][1]);
+        apply_preset_to(t, i == 0 ? preset : TRK_DEF[i][1]);
         t->engine = t->eng_req;
         track_defaults_steps(t);
         if (TRK_DEF[i][2])
@@ -213,6 +213,8 @@ static void ui_power_on(void)
     palette_set(UI_GREY_INDEX);
     transport_req = 0;
     panic_req = 0;
+    stage_kill_req = stage_hold = stage_hold_prev = 0;
+    memset(stage_latched, 0, sizeof stage_latched);
     mi_r = mi_w = midi_in_overflow = 0;
     memset(midi_sel_on, 0, sizeof midi_sel_on);
     memset(midi_ch, 0, sizeof midi_ch);
@@ -224,12 +226,13 @@ static void ui_power_on(void)
     memset(chord_last, 0, sizeof chord_last);
     perf_held = perf_act = kb_layer = perf_mask = 0;      /* the FX layer: nothing held */
     perf_latched = 0;
+    perf_button_echo = 0;
     memcpy((void *)perf_map, PF_DEF, sizeof PF_DEF);    /* .. its default key map (the settings' 0), no key's effect */
     perf_remap = 0;
     memset(kb_fx, 0, sizeof kb_fx);
     perf_kill = 0;
     perf_mask = 1u << panel.btn[B_FX];                  /* (ui_input sets them every frame) */
-    kb_mask = layer_bits();
+    kb_mask = layer_bits() & ~ly_bit(LAYER_REC);
     perf_solo = 0;
     memset(&lys, 0, sizeof lys);
     perf_k[0] = perf_k[1] = perf_k[2] = perf_k[3] = 0;
@@ -245,6 +248,8 @@ static void ui_power_on(void)
     kb_asleep = 0;
     panel_moved = 0;
 }
+static void ui_power_on(void) { ui_power_on_sound(4u); }   /* ACID is the legacy UI fixture. */
+
 /* card slot drawn with MOTION's mark (ui_draw.c card_mot: its icon, or a long label in the theme colour) */
 static int card_motion(uint32_t slot) { return (card_mot >> slot) & 1u; }
 
@@ -267,6 +272,21 @@ static void press(uint32_t label)                 /* a tap: down, a frame, up, a
 static void frames(uint32_t ms) { uint32_t i; for (i = 0; i < ms / 16u; i++) frame(); }
 static void btn_down(uint32_t label) { fm1_in.buttons |= 1u << panel.btn[label]; host_pressed |= 1u << panel.btn[label]; }
 static void btn_up(uint32_t label) { fm1_in.buttons &= ~(1u << panel.btn[label]); }
+static void transport_tap(void)
+{
+    int save_down = (fm1_in.buttons & (1u << panel.btn[B_SAVE])) != 0u;
+    if (!save_down)
+        btn_down(B_SAVE);
+    btn_down(B_PLAY); frame();
+    btn_up(B_PLAY);
+    if (!save_down)
+        btn_up(B_SAVE);
+    frame();
+}
+static void rec_down(void) { btn_down(B_SAVE); btn_down(B_REC); }
+static void rec_up(void) { btn_up(B_REC); btn_up(B_SAVE); frame(); }
+static void record_tap(void) { rec_down(); frame(); rec_up(); }
+static void record_hold(void) { rec_down(); frames(832); rec_up(); }
 static void hold(uint32_t label)                  /* held 0.8 s, then let go */
 {
     uint32_t k;
@@ -411,7 +431,7 @@ static int test_sound_loads(void)
     for (i = 0; i < NTRK; i++)
         empty &= (uint32_t)seq_is_empty(&trk[i]);
     bad += check("power-on: the four sounds, every sequencer empty, no undo copy", empty && undo.trk == 0 && undo_depth == 0 &&
-                 trk[3].eng_req == ENGI_DRUM && trk[3].preset == 0u && trk[0].preset == TRK_DEF[0][1]);
+                 trk[3].eng_req == ENGI_DRUM && trk[3].preset == 0u && trk[0].preset == 4u);
     my_steps(t);
     t->p[P_E0 + 1] = 77;                          /* a sound edit */
     t->p[P_AMODE] = 2;                            /* and the track's own settings */
@@ -439,8 +459,10 @@ static int test_sound_loads(void)
                  preset_pat_hint() == 12 && ui.ppick == 12 && str_eq(PATTERNS[12].name, "ARP"));
     t->p[P_AMODE] = 2;
     before = *t;
-    for (i = 0; i < 6u; i++)                      /* several loads, into the next engine */
+    go_page(GR_BROWSE);
+    for (i = 0; i < 7u; i++)                      /* several loads, into the next engine */
         turn(EN_PRESET, 1);
+    go_home();
     bad += check("browsing on, into another engine: the steps still untouched", t->eng_req != before.eng_req &&
                  !memcmp(t->step, before.step, sizeof t->step) && t->p[P_AMODE] == 2);
     bad += check("browsing keeps the copy from before the first load", undo.trk == 1u && undo.what == UNDO_SOUND &&
@@ -672,7 +694,7 @@ static int test_rec(void)
         ui_power_on();
         track_select(2);
         open_family(FAMS[k]);
-        press(B_REC);
+        record_tap();
         bad += check(k == 0 ? "REC on TRACKS: arms the selected track, PLAY starts" :
                      k == 1 ? "#133 REC on SEQ > STEP: arms the selected track for step recording, PLAY does not start" :
                      "REC on ARP: arms the selected track, PLAY starts",
@@ -680,22 +702,22 @@ static int test_rec(void)
         song.playing = 1;
         transport_req = 0;
         frames(400);                                   /* (not a double tap: that locks the REC layer) */
-        press(B_REC);
+        record_tap();
         bad += check("REC again disarms (the transport runs on)", song.rec == 0u && transport_req == 0u);
         frames(400);
-        hold(B_REC);                                   /* 1.1.5: held, the REC layer (ui_layer.c); the arming stays */
+        record_hold();                                   /* 1.1.5: held, the REC layer (ui_layer.c); the arming stays */
         bad += check("REC held: its layer, closed when let go; no dialog, the arming as it was",
                      ui.confirm == CF_NONE && song.rec == 0u && !ui.layer && !transport_req);
         ui.confirm = 0;
     }
     ui_power_on();
-    press(B_REC);
+    record_tap();
     bad += check("REC on HOME records without changing the screen", ui.home && song.rec == 1u && transport_req == 1u);
     /* STEP page: armed + playing -> the keys record live only */
     ui_power_on();
     open_family(FAM_SEQ);
     bad += check("SEQ opens STEP", cur_page()->scope == SC_STEP);
-    press(B_REC);
+    record_tap();
     song.playing = 1;
     transport_req = 0;
     fm1_in.notes = host_notes = 1u << 7;
@@ -1612,10 +1634,11 @@ static int test_display_preferences(void)
                  settings.palette == 6 && T_BG == UI_PALETTES[6].c1 && ux.light && ui.menu == 1 && !song.octave &&
                  memcmp(before, host_screen, sizeof before) && !memcmp(sounds, trk, sizeof sounds));
     turn(EN_K1, 1);
-    bad += check("COLOR KNOB 1 steps on to HI-CON, NIGHT (#50: true black), MONO (1.0.2: black and white), then wraps to GREY",
+    bad += check("COLOR KNOB 1 steps through HI-CON, NIGHT, MONO and TERRA, then wraps to GREY",
                  settings.palette == 7 && (turn(EN_K1, 1), settings.palette == 8u) && T_BG == 0u &&
                  str_eq(UI_PALETTES[8].name, "NIGHT") && (turn(EN_K1, 1), settings.palette == UI_BW_INDEX) &&
                  str_eq(UI_PALETTES[UI_BW_INDEX].name, "MONO") && T_BG == 0u && T_TEXT == 0xFFFFu &&
+                 (turn(EN_K1, 1), settings.palette == UI_TERRA_INDEX) && T_BG == UI_PALETTES[UI_TERRA_INDEX].c1 &&
                  (turn(EN_K1, 1), settings.palette == UI_GREY_INDEX) && str_eq(UI_PALETTES[UI_GREY_INDEX].name, "GREY"));
     settings.lowcut = 2;
     ui.menu_sel = MI_LOWCUT;
@@ -2449,7 +2472,7 @@ static int test_chain(void)
     bad += check("SONG row change: four tracks together, sounds unchanged", ok);
     open_family(FAM_SEQ);
     for (k = 0; k < NPAGES && cur_page()->scope != SC_STEP; k++) open_family(FAM_SEQ);
-    turn(EN_K2, 1); press(B_EDIT); hold(B_REC); hold(B_SAVE);
+    turn(EN_K2, 1); press(B_EDIT); record_hold(); hold(B_SAVE);
     bad += check("SONG playing: step edits, clears, recording and undo are blocked", !memcmp(trk[0].step, before[0], sizeof before[0]) && !ui.confirm);
     events_block(period);
     events_block(period);
@@ -2477,7 +2500,7 @@ static int test_chain(void)
     ui_power_on();
     open_family(FAM_GLO);
     for (k = 0; k < NPAGES && cur_page()->graph != GR_SONG; k++) open_family(FAM_GLO);
-    press(B_PLAY);
+    transport_tap();
     bad += check("SONG page (GLO's, 1.2) empty PLAY explains how to start", msg_is("ADD A SECTION") && !transport_req &&
                  cur_page()->fam == FAM_GLO);
     turn(EN_K3, 1);
@@ -2523,7 +2546,7 @@ static int test_chain(void)
     bad += check("SONG OCT+ on release starts, pending start blocks SAVE", chain.armed && transport_req == 1);
     project_save(3);
     bad += check("SONG pending start cannot write a project", msg_is("STOP TO SAVE") && !project_used(3));
-    press(B_PLAY); events_block(32);
+    transport_tap(); events_block(32);
     bad += check("SONG PLAY cancels a pending start", !chain.running && !chain.armed && !song.playing);
     uint32_t old_count = chain_config.count;
     ui.song_row = 0;
@@ -2745,7 +2768,7 @@ static int test_presets_knob(void)
     return bad;
 }
 
-/* 1.2 (Discussion #153): the pages by button. HOME: HOME > MIXER > CLOCK; SEQ: STEP <-> AUTOMATION, held SEQ TOOLS
+/* The pages by button. HOME returns to the performance controls; SEQ: STEP <-> AUTOMATION, held SEQ TOOLS
  * everywhere; GLO: SONG (GLOBAL became CLOCK, SYSTEM the MENU's); SAVE: USER -> PRESETS -> PHRASES -> PROJECT -> TOOLS (1.5). AUTOMATION's list edits a step's
  * CHANCE / RATCH (the step's own fields, nothing else), one undo each; a remembered page that left its family */
 static int steps_but(const track_t *t, const step_t *ref, uint32_t at, const step_t *want)   /* the steps = ref, at: want */
@@ -2822,11 +2845,11 @@ static int test_page_cycles(void)
     for (i = 0; i < 256u; i++) {                         /* any remembered index (the old GLOBAL 25, SYSTEM 27, ..) */
         go_home(); ui.fam_last[FAM_GLO] = (uint8_t)i; open_family(FAM_GLO);
         ok &= str_eq(cur_page()->title, "SONG") && ui.fam_last[FAM_GLO] == ui.page;
-        go_home(); ui.fam_last[FAM_TRK] = (uint8_t)i; press(B_HOME);
+        go_home(); ui.fam_last[FAM_TRK] = (uint8_t)i; page_turn(1);
         ok &= cur_page()->graph == GR_TRK && !ui.home;
     }
     bad += check("1.2: a remembered page no longer in its family (or none) lands on the family's first; GLO always SONG, "
-                 "HOME always the MIXER first", ok);
+                 "SELECT from HOME always reaches MIXER first", ok);
 
     /* AUTOMATION: + ADD CHANCE / RATCH, the knobs, EDIT: the step's fields only */
     ui_power_on();
@@ -2915,7 +2938,7 @@ static int test_product_ux(void)
         ui.home = 0; ui.page = (uint8_t)i; page_entered();
         if (!page_visible(i))
             continue;
-        press(B_REC);
+        record_tap();
         if (PAGES[i].graph == GR_SONG)
             ok &= song.rec == 0 && !transport_req && msg_is("[SEQ] TO RECORD");
         else if (PAGES[i].graph == GR_ROLL)            /* #133: STEP's roll arms step recording, stopped */
@@ -2923,19 +2946,19 @@ static int test_product_ux(void)
         else ok &= song.rec == 1 && transport_req == 1 && ui.page == i && !ui.home;
     }
     bad += check("REC stays on every page, SONG stopped asks for pattern recording (STEP: step recording, stopped)", ok);
-    ui_power_on(); hold(B_HOME); press(B_REC);
+    ui_power_on(); hold(B_HOME); record_tap();
     bad += check("REC in the MENU does nothing (the menu stays, no arm, no transport start)",
                  ui.menu == 1 && song.rec == 0 && !transport_req);
-    ui.menu_sel = MI_ABOUT; press(B_OCTUP); press(B_REC);
+    ui.menu_sel = MI_ABOUT; press(B_OCTUP); record_tap();
     bad += check("REC in ABOUT does nothing (the document and its scroll stay)",
                  ui.menu == 2 && !ui.menu_scroll && song.rec == 0 && !transport_req);
-    ui_power_on(); press(B_HOME);
-    bad += check("1.2: HOME tapped on HOME opens the four-channel MIXER", cur_page()->graph == GR_TRK && !ui.home &&
+    ui_power_on(); menu_put(MI_SELECT, SEL_PAGE); turn(EN_SELECT, 1);
+    bad += check("SELECT from HOME opens the four-channel MIXER", cur_page()->graph == GR_TRK && !ui.home &&
                  cur_fam() == FAM_TRK && FAM_BTN[cur_fam()] == B_HOME);
     int16_t len = TSEL->p[P_SLEN], send = TSEL->p[P_REV];
     turn(EN_K3, 1);
     bad += check("MIXER K3 edits reverb, never sequence length", TSEL->p[P_SLEN] == len && TSEL->p[P_REV] == send + 1);
-    press(B_HOME);
+    turn(EN_SELECT, 1);
     ok = !ui.home && !ui.menu && str_eq(cur_page()->title, "CLOCK") && cur_fam() == FAM_TRK && FAM_BTN[cur_fam()] == B_HOME;
     {   /* (CLOCK: HOME's LED lit, as on MIXER; GLO's not) */
         uint8_t pos0[sizeof led_pos];
@@ -2957,12 +2980,18 @@ static int test_product_ux(void)
     press(B_HOME);
     ok &= ui.home && !ui.menu;
     press(B_HOME);
-    ok &= cur_page()->graph == GR_TRK;
-    go_title("ENV"); press(B_HOME);
     ok &= ui.home;
+    trk_note_on(TSEL, 60, 100);
+    go_title("ENV"); press(B_HOME);
+    ok &= ui.home && voices_busy() == 1u;
+    {
+        int16_t cutoff = TSEL->p[P_E4], resonance = TSEL->p[P_E5];
+        turn(EN_K1, 1); turn(EN_K2, 1);
+        ok &= TSEL->p[P_E4] == cutoff + 1 && TSEL->p[P_E5] == resonance + 1 && voices_busy() == 1u;
+    }
     go_title("CLOCK"); press(B_HOME);
     ok &= ui.home;
-    bad += check("1.2: HOME cycles HOME > MIXER > CLOCK > HOME (CLOCK: BPM SWG CLK, HOME's LED); from any other page HOME", ok);
+    bad += check("HOME returns to cutoff and resonance while a held note sounds; SELECT reaches CLOCK", ok);
     hold(B_HOME);
     bad += check("1.2: HOME held still opens the menu", ui.menu == 1);
     ui_power_on();
@@ -2976,7 +3005,7 @@ static int test_product_ux(void)
     btn_up(B_SEQ); frame();
     bad += check("1.2: SEQ held on HOME is SEQ TOOLS (no SONG, no tap on release)", ok && ui.home && !ui.layer);
     go_page(GR_SONG);
-    song.rec = 1; chain.armed = 1; press(B_REC);
+    song.rec = 1; chain.armed = 1; record_tap();
     bad += check("REC cannot write borrowed patterns while SONG is armed", song.rec == 1 && msg_is("STOP TO RECORD"));
     ui_power_on(); open_family(FAM_EDIT);
     ok = 1;
@@ -3006,7 +3035,7 @@ static int test_product_ux(void)
     ui_power_on(); song.rec = 1; seq_start(); go_home();
     int16_t baseline = TSEL->p[P_E0]; turn(EN_K1, 1);
     bad += check("REC plus a sound knob records motion through the UI", motion_count(TSEL) == 1 && motion_enabled(TSEL));
-    press(B_PLAY); events_block(32);
+    transport_tap(); events_block(32);
     bad += check("stopping returns the original sound after a recorded knob gesture", TSEL->p[P_E0] == baseline);
     go_auto_top(); turn(EN_K4, -1);
     bad += check("#93 the page is AUTOMATION (GR_EVENTS inside)", str_eq(cur_page()->title, "AUTOMATION"));
@@ -3032,7 +3061,7 @@ static int test_product_ux(void)
         song.rec = 1; seq_start(); go_home(); turn(EN_K1, 1); frame();
         ok &= card_motion(0) && !card_motion(1) && !card_motion(2) && !card_motion(3);
         bad += check("MOTION: a recorded knob marks its HOME card (and no other)", ok && motion_count(TSEL) == 1);
-        song.rec = 0; press(B_PLAY); events_block(32); frame();
+        song.rec = 0; transport_tap(); events_block(32); frame();
         ok = card_motion(0);
         go_auto_top(); turn(EN_K4, -1); go_home(); frame();
         ok &= !card_motion(0) && motion_count(TSEL) == 1;
@@ -3060,9 +3089,9 @@ static int test_product_ux(void)
     ui_power_on(); ui_leds();
     memset(led_pos, 0xFF, sizeof led_pos);
     led_pos[panel.btn[B_PLAY]] = 1; led_pos[panel.btn[B_REC]] = 2;
-    song.playing = song.rec = 1; ok = 1;
+    stage_hold = perf_button_echo = 1; ok = 1;
     for (i = 0; i < 120u; i++) { fm1_ms += 17; ui_leds(); ok &= (fm1_led[0] & 6u) == 4u && (fm1_led[8] & 2u); }
-    bad += check("PLAY's green and REC LEDs stay lit across time and audio block phase", ok);
+    bad += check("HOLD and the delay throw REC LED stay lit across time and audio block phase", ok);
     {   /* the power-on sweep (bsp/boards/fm1/fm1_input.h fm1_led_anim_on) has the LEDs: the UI writes none of them while it runs,
          * all of its own picture on the next frame after */
         uint8_t l0[FM1_NCOL], d0[FM1_NCOL];
@@ -3353,7 +3382,7 @@ static int test_layer(void)
     /* buttons in the layer: PLAY works, SAVE, HOME, a page button are swallowed */
     ui_power_on();
     btn_down(B_FX); frame();
-    press(B_PLAY);
+    transport_tap();
     ok = transport_req == 1u && ui.layer == LAYER_FX;
     transport_req = 0;
     press(B_SAVE); ok &= ui.home;
@@ -3371,14 +3400,24 @@ static int test_layer(void)
         ok = 1;
         for (i = 0; i < 6u; i++) {
             ui_power_on();
+            if (PB[i] == B_ARP)
+                btn_down(B_SAVE);
             btn_down(PB[i]); frame();
             ok &= ui.home;
+            if (PB[i] == B_ARP)
+                btn_up(B_SAVE);
             btn_up(PB[i]); frame();
             ok &= !ui.home && cur_page()->fam == PF[i];
             if (PB[i] == B_SCL || PB[i] == B_GLO || PB[i] == B_EDIT)
                 continue;                             /* (a layer of their own: held long is a peek) */
             ui_power_on();
-            hold(PB[i]);                              /* (no layer of their own: a long press is a tap too) */
+            if (PB[i] == B_ARP) {
+                btn_down(B_SAVE); btn_down(B_ARP); frame();
+                btn_up(B_SAVE); frames(832);
+                btn_up(B_ARP); frame();
+            } else {
+                hold(PB[i]);                          /* (no layer of their own: a long press is a tap too) */
+            }
             ok &= !ui.home && cur_page()->fam == PF[i];
         }
         bad += check("ENV LFO SCL ARP GLO EDIT act when let go, not on press (ENV LFO ARP held long: the same)", ok);
@@ -4216,15 +4255,15 @@ static int test_bughunt_ui(void)
     ui_power_on();
     go_page(GR_USER); ui.uslot = 3;
     press(B_OCTUP);                                     /* NAME opens */
-    press(B_REC);
+    record_tap();
     bad += check("REC in NAME does nothing (no arm, no transport start); NAME stays",
                  name_on() && !song.rec && !transport_req && !song.playing);
-    ui_power_on(); hold(B_HOME); press(B_REC); press(B_PLAY);
+    ui_power_on(); hold(B_HOME); record_tap(); transport_tap();
     bad += check("REC in the menu does nothing (then PLAY: nothing either)", ui.menu && !song.rec && !transport_req);
     ui_power_on();
     up_ui(2, 5);
     go_page(GR_USER); ui.uslot = 5; press(B_OCTUP);
-    press(B_REC);
+    record_tap();
     ok = ui.confirm == CF_OVR_USER && !song.rec && !transport_req;
     press(B_OCTUP);
     bad += check("REC in the OVERWRITE? dialog does nothing; OCT+ then opens NAME", ok && name_on());
@@ -4382,7 +4421,7 @@ static int test_bughunt_ui(void)
         for (i = 0; i < 4u; i++) {
             ui_power_on();
             btn_down(LB[i]); frame();
-            press(B_REC);
+            record_tap();
             ok &= song.rec == 1u && transport_req == 1u && ui.layer != 0u;
             btn_up(LB[i]); frame();
             ok &= ui.home;
@@ -4541,7 +4580,7 @@ static int test_step_rec(void)
     bad += check("#133 another track armed: the selected track's STEP writes nothing",
                  !memcmp(before, t->step, sizeof before) && ui.cursor == 3u);
     song.rec = 0;
-    press(B_REC);
+    record_tap();
     bad += check("#133 REC on STEP arms step recording: stopped, KEYS WRITE STEPS",
                  song.rec == 1u && !transport_req && !song.playing && !seq_counting() && msg_is("KEYS WRITE STEPS"));
     key_down(7); frame();
@@ -4570,14 +4609,14 @@ static int test_step_rec(void)
     cursor_set(4);                                                    /* (an empty step, away from the play head) */
     step_clear(&t->step[4]);
     frame();
-    press(B_PLAY);
+    transport_tap();
     events_block(CTL);
     ok = song.playing && live_rec_sel() && t->seq_idx < 2u;
     key_down(7); frame(); key_up(7); frame();
     ok &= ui.cursor == 4u && !t->step[4].n && !t->step[4].hit && (t->step[0].n || t->step[1].n);
     bad += check("#133 PLAY with the track armed: live recording at the play head (the cursor and its step stay)", ok);
     stop_transport();
-    press(B_REC);                                                     /* disarm: the keys only play again */
+    record_tap();                                                     /* disarm: the keys only play again */
     memcpy(before, t->step, sizeof before);
     key_down(7); frame(); key_up(7); frame();
     bad += check("#133 REC again disarms: the keys only play, nothing written",
@@ -4591,7 +4630,7 @@ static int test_step_rec(void)
     frame();
     tap_key(key_at(0, 4));
     ok = grid_on() && t->step[4].hit != 0u;
-    press(B_REC);
+    record_tap();
     ok &= song.rec == 1u && transport_req == 1u && msg_is("LANE KEYS RECORD");
     transport_req = 0;                                                /* (armed, still stopped) */
     tap_key(key_at(0, 6));
@@ -4718,7 +4757,7 @@ static int test_step_preview_chord_entry(void)
     go_page(GR_ROLL);
     cursor_set(3);
     frame();
-    press(B_REC);
+    record_tap();
     ok = song.rec == 1u && !transport_req && !song.playing && msg_is("KEYS ADD TO STEP");
     bad += check("#155 CHORD ENTRY ADD: REC on STEP arms step recording, KEYS ADD TO STEP", ok);
     tap_k(7);
@@ -4934,16 +4973,16 @@ static int test_bughunt_ui2(void)
         uint32_t ok;
         ui_power_on(); go_page(GR_USER); ui.uslot = 3; press(B_OCTUP);
         ok = name_on();
-        press(B_PLAY); frame();
+        transport_tap(); frame();
         ok &= !transport_req && !song.playing && name_on();          /* stopped: PLAY starts nothing */
-        press(B_REC); frame();
+        record_tap(); frame();
         ok &= !song.rec && !transport_req && name_on();
         song.playing = 1;                                             /* an external MIDI Start / the editor */
         press(B_OCTUP);
         ok &= name_on() && msg_is("STOP TO SAVE");
-        press(B_REC); frame();
+        record_tap(); frame();
         ok &= !song.rec && !transport_req;
-        press(B_PLAY); frame();
+        transport_tap(); frame();
         ok &= transport_req == 2u && name_on();                       /* PLAY stops it, NAME stays */
         stop_transport();
         press(B_OCTUP);
@@ -5571,12 +5610,12 @@ static int test_idle_glow(void)
     bad += check("HOME: its button lit, ENV and PLAY (stopped) glow, the keys glow, none lit",
                  fm1_led[0] == 2u && fm1_led_dim[0] == 14u && fm1_led[1] == 0u && fm1_led_dim[1] == 6u);
     fm1_in.notes = 1u;
-    song.playing = 1;
+    stage_hold = 1;
     ui_leds();
     ok = fm1_led[0] == 2u && (fm1_led_dim[0] & 8u) == 0u && fm1_led[8] == 2u && fm1_led[1] == 2u && fm1_led_dim[1] == 6u;
     fm1_in.notes = 0;
-    song.playing = 0;
-    bad += check("a key held lit over the glow; PLAY running: its green, its own LED dark", ok);
+    stage_hold = 0;
+    bad += check("a key held lit over the glow; HOLD lights only PLAY's green LED", ok);
     ui.layer = 1;
     ui_leds();
     ok = fm1_led_dim[1] == 0u && fm1_led_dim[0] == 14u;
@@ -5590,12 +5629,12 @@ static int test_idle_glow(void)
     ui_leds();
     ok = fm1_led[0] == 12u && fm1_led_dim[0] == 0u && fm1_led[1] == 6u && fm1_led_dim[1] == 0u;   /* HOME dark */
     fm1_in.notes = 1u;
-    song.playing = 1;
+    stage_hold = 1;
     ui_leds();
     ok &= fm1_led[0] == 4u && fm1_led_dim[0] == 0u && fm1_led[1] == 4u && fm1_led_dim[1] == 0u && fm1_led[8] == 2u;   /* PLAY, key 1 dark; green */
     fm1_in.notes = 0;
-    song.playing = 0;
-    bad += check("LEDS INV: the page's button, PLAY running and a key held go dark, the rest lit, no glow", ok);
+    stage_hold = 0;
+    bad += check("LEDS INV: the page button and key go dark while HOLD stays green", ok);
     ui.layer = 1;
     led_pos[panel.btn[layer_btn()]] = 0u << 3 | 4u;   /* the layer's button */
     {
@@ -5706,7 +5745,7 @@ static int test_step_leds(void)
                                        grid_on() == (int)drum && (!run || kc) &&
                                        keys_dim == want_dim && keys_lit == (m == LEDS_INV && !drum ? 27u - kc : kc) &&
                                        (!glow || keys_lit + keys_dim >= 25u) &&
-                                       ((fm1_led[LED_PLAY_GREEN >> 3] >> (LED_PLAY_GREEN & 7u)) & 1u) == run);
+                                       !(fm1_led[LED_PLAY_GREEN >> 3] & (1u << (LED_PLAY_GREEN & 7u))));
                 bad += check("  the mid level: the grid's beats in DIM HI / LO only, never a lit key",
                              lit_keys(fm1_led_mid) == (glow && drum ? grid_beats() & ~keys : 0u) &&
                              !(lit_keys(fm1_led_mid) & lit_keys(fm1_led)));
@@ -6126,7 +6165,7 @@ static int test_screen_off(void)
     ok &= host_pw_n == n && host_bl;
     scr_idle(15000u);
     ok &= host_pw_n == n + 1u && !host_bl;
-    press(B_PLAY); frames(300u);                      /* PLAY wakes it, does not start the transport */
+    transport_tap(); frames(300u);                      /* PLAY wakes it, does not start the transport */
     ok &= scr_woke(n + 1u) && !song.playing && !transport_req;
     bad += check("SCREEN OFF: NEVER stays on for hours; 5 MIN goes dark after 5; PLAY to wake starts nothing", ok);
 
@@ -7134,19 +7173,24 @@ static int test_layer_lock(void)
             uint32_t k;
             ui_power_on();
             go_title("ENV"); frame();
-            press(PB[i]); frames(64); press(PB[i]); frames(100);
+            if (PB[i] == B_REC) {
+                record_tap(); frames(64); record_tap();
+            } else {
+                press(PB[i]); frames(64); press(PB[i]);
+            }
+            frames(100);
             transport_req = 0;
             okk = ui.lock == PL[i];
-            press(B_PLAY);                              /* stopped: PLAY */
+            transport_tap();                              /* stopped: PLAY */
             okk &= transport_req == 1u;
             events_block(CTL);
             okk &= song.playing != 0;
             for (k = 0; k < 2u; k++) {                  /* playing: PLAY stops, twice over */
-                press(B_PLAY);
+                transport_tap();
                 okk &= transport_req == 2u;
                 events_block(CTL);
                 okk &= !song.playing && ui.lock == PL[i];
-                press(B_PLAY);
+                transport_tap();
                 okk &= transport_req == 1u;
                 events_block(CTL);
                 okk &= song.playing != 0;
@@ -7272,7 +7316,7 @@ static int test_layer_lock(void)
     ui_power_on();
     go_title("ENV"); frame();
     press(B_FX); press(B_FX); frames(100);
-    press(B_PLAY);
+    transport_tap();
     ok &= song.playing || transport_req;
     ok &= ui.lock == LAYER_FX;
     stop_transport();
@@ -7291,13 +7335,114 @@ static int test_layer_lock(void)
     return bad;
 }
 
-/* 1.1.5: the REC layer (ui_layer.c). REC held past HOLD on any page opens it (up to 1.1.4 REC held on SEQ asked "CLEAR Tn
- * SEQUENCE?", Discussion #91: gone, and its "HOLD: CLEAR" hint and the footer's REC + trash with it); a tap still
- * arms / disarms. F3 CLEAR (no dialog, SAVE held undoes it), G3 CLICK, A3 COUNT-IN, B3 CLICK LEVEL (each the next
- * value, the same store as MENU > AUDIO, saved when the layer closes), KNOB 1..3 the same; OCT- puts back; the LEDs;
- * the double-tap lock (the arming as before the taps); REC in another layer still arms */
-static void rec_down(void) { btn_down(B_REC); }
-static void rec_up(void) { btn_up(B_REC); frame(); }
+static int test_stage_notes(void)
+{
+    int bad = 0;
+    track_t *t = &trk[0];
+    ui_power_on_sound(TERRA_PRESET);
+    press(B_PLAY); events_block(CTL);
+    key_down(7); frame();                             /* C4 */
+    usb_note(0, 67, 100);                              /* G4 */
+    key_up(7);
+    usb_note(0, 67, 0);
+    press(B_FX); events_block(CTL); ui_leds();
+    bad += check("HOLD sustains the panel and USB MIDI notes with both inputs released",
+                 t->nmono == 2u && gates() == 1u && !midi_owners[0]);
+    bad += check("HOLD lights PLAY green on the FX page and keeps the transport stopped", !transport_req &&
+                 cur_fam() == FAM_FX && !song.playing && (fm1_led[LED_PLAY_GREEN >> 3] & (1u << (LED_PLAY_GREEN & 7u))));
+
+    key_down(14);                                     /* Play the sustained G4 again. */
+    trs_note(0x90u, 72, 100);
+    press(B_PLAY); events_block(CTL); ui_leds();
+    bad += check("Releasing HOLD drops the latched C4 and keeps currently pressed panel and TRS notes",
+                 t->nmono == 2u && t->mono_stack[0] == 67 && t->mono_stack[1] == 72 && gates() == 1u &&
+                 !(fm1_led[LED_PLAY_GREEN >> 3] & (1u << (LED_PLAY_GREEN & 7u))));
+    key_up(14);
+    trs_note(0x80u, 72, 0);
+    bad += check("The final physical release ends the shared gate", !t->nmono && !gates());
+
+    press(B_PLAY); events_block(CTL);
+    key_down(7); frame(); key_up(7);
+    t->seq_notes[0] = 60;
+    t->seq_n = 1;
+    seq_release(t);
+    bad += check("A step ending on the same pitch leaves the HOLD note sounding", gates() == 1u);
+    t->seq_n = 1;
+    t->seq_off = 2u * CTL;
+    press(B_PLAY); events_block(CTL);
+    bad += check("HOLD off leaves the step sounding until its gate ends", gates() == 1u && t->seq_n == 1u);
+    events_block(CTL);
+    bad += check("The step releases normally after HOLD is off", !gates());
+
+    press(B_PLAY); events_block(CTL);
+    key_down(7);
+    usb_note(0, 60, 100);                             /* The panel and MIDI own the same pitch. */
+    usb_note(0, 65, 100); usb_note(0, 65, 0);          /* Released into HOLD. */
+    midi_event(0xB0u, 0, 64, 127);
+    usb_note(0, 67, 100); usb_note(0, 67, 0);          /* Released into the MIDI pedal. */
+    usb_note(1, 73, 100);                             /* Another track. */
+    seq_start(); events_block(CTL);
+    hold(B_HOME);                                    /* KILL works in the menu without closing it. */
+    press(B_ARP);
+    midi_in_event(0x64469009u);                        /* A MIDI note queued for the same block. */
+    events_block(CTL);
+    bad += check("KILL stops the transport, clears every live owner and fades voices in one block",
+                 ui.menu && !song.playing && !stage_hold && !t->nmono && !gates() && !kb_chn[7] &&
+                 kb_note[7] == KB_SILENT && !midi_owners[0] && !midi_owners[1] && t->v[0].stage == 4u);
+    midi_event(0xB0u, 0, 64, 0);
+    usb_note(1, 73, 0);
+    key_up(7);
+    key_down(7);
+    usb_note(0, 60, 0);
+    bad += check("Stale MIDI releases leave the freshly pressed panel note alone", gates() == 1u);
+    key_up(7);
+    return bad + check("The fresh panel note releases normally after KILL", !gates());
+}
+
+static int test_delay_throw_button(void)
+{
+    uint32_t bit = PF_BIT(PF_ETHR), i;
+    uint32_t key = white(0);
+    uint8_t led;
+    uint8_t mode = settings_leds;
+    int bad = 0;
+    ui_power_on();
+    fx_latch = 1;
+    settings_leds = LEDS_DIM;
+    frame();
+    ui_leds();
+    led = led_pos[panel.btn[B_REC]];
+    led_pos[panel.btn[B_REC]] = 2u;
+    btn_down(B_REC);
+    key_down(key);
+    bad += check("REC and a note scanned together leave the key playable", gates() == 1u && !kb_layer);
+    frame();
+    ui_leds();
+    perf_begin(CTL);
+    bad += check("REC holds ECHO THROW with its LED on; FX LATCH and recording are independent",
+                 perf_button_echo && led_of(fm1_led, panel.btn[B_REC]) && (perf_act & bit) && pf.ew1 > 0 &&
+                 !perf_latched && !song.rec && !transport_req && ui.home);
+    press(B_FX);
+    perf_begin(CTL);
+    bad += check("Moving from HOME to FX keeps the echo gesture and the note",
+                 !ui.home && cur_fam() == FAM_FX && (perf_act & bit) && gates() == 1u);
+    hold(B_HOME);
+    perf_begin(CTL);
+    bad += check("The dedicated echo works from the menu", ui.menu && perf_kill && (perf_act & bit));
+    btn_up(B_REC); frame(); ui_leds();
+    perf_begin(CTL);
+    bad += check("REC release clears its LED and ramps back to the normal delay send",
+                 !perf_button_echo && !led_of(fm1_led, panel.btn[B_REC]) && !(perf_act & bit) && pf.ew1 > 0 &&
+                 !perf_latched && !song.rec && !transport_req);
+    for (i = 0; i < 16u; i++)
+        perf_begin(CTL);
+    bad += check("The REC send returns to its normal value", !pf.ew1);
+    key_up(key);
+    led_pos[panel.btn[B_REC]] = led;
+    settings_leds = mode;
+    return bad;
+}
+
 static uint32_t menu_rec(uint32_t r) { return menu_get(r == 0u ? MI_CLICK : r == 1u ? MI_COUNTIN : MI_CLKLVL); }
 static int test_rec_layer(void)
 {
@@ -7321,7 +7466,7 @@ static int test_rec_layer(void)
         ok &= !ui.layer && !ui.confirm && song.rec == 0u && !transport_req && ui.page == n && (k < 8u ? !ui.home : ui.home) &&
               !memcmp(trk[1].step, before, sizeof before);
     }
-    bad += check("REC layer: REC held on STEP AUTOMATION USER PHRASES SONG TOOLS ENV MIXER HOME opens it", ok);
+    bad += check("REC layer: SAVE + REC held on STEP AUTOMATION USER PHRASES SONG TOOLS ENV MIXER HOME opens it", ok);
     bad += check("  no CLEAR dialog any more, nothing armed, cleared or started (#91's hold replaced)", ok);
     ok = 1;
     for (k = 0; k < 4u; k++) {                          /* the menu's HOLD time, as the other layers */
@@ -7335,19 +7480,19 @@ static int test_rec_layer(void)
     }
     bad += check("  it opens after MENU > HOLD (0.3 .. 0.6 s), not the old 0.7 s", ok);
     ui_power_on();
-    press(B_REC);
+    record_tap();
     ok = ui.home && song.rec == 1u && transport_req == 1u && !ui.layer;
     frames(400); transport_req = 0; song.playing = 1;
-    press(B_REC);
+    record_tap();
     ok &= song.rec == 0u && !ui.layer && song.playing;
     song.playing = 0;
     go_page(GR_ROLL); frame(); frames(400);
-    press(B_REC);
+    record_tap();
     ok &= song.rec == 1u && transport_req == 0u && msg_is("KEYS WRITE STEPS");
     bad += check("  a tap still arms / disarms when let go (HOME starts PLAY, STEP: step recording)", ok);
     ui_power_on();
     rec_down(); frame();
-    press(B_PLAY);                                      /* REC + PLAY: PLAY plays, REC let go arms (no map) */
+    transport_tap();                                      /* REC + PLAY: PLAY plays, REC let go arms (no map) */
     ok = transport_req == 1u && !ui.layer;
     song.playing = 1; transport_req = 0;
     rec_up();
@@ -7356,16 +7501,16 @@ static int test_rec_layer(void)
     ui_power_on();
     song.sel = 2;
     chain.running = 1;
-    press(B_REC);
+    record_tap();
     ok = song.rec == 0u && msg_is("STOP TO RECORD");
     chain.running = 0;
     frames(400);
     btn_down(B_GLO); frame();
-    press(B_REC);                                       /* REC in GLO's layer: a tap, armed */
+    record_tap();                                       /* REC in GLO's layer: a tap, armed */
     ok &= song.rec == 4u && ui.ly == LAYER_GLO;
     btn_up(B_GLO); frame();
     frames(400);
-    btn_down(B_GLO); frames(512); press(B_REC);
+    btn_down(B_GLO); frames(512); record_tap();
     ok &= song.rec == 0u && ui.layer == LAYER_GLO;
     btn_up(B_GLO); frame();
     bad += check("  a song playing: STOP TO RECORD; REC in another layer still arms / disarms", ok);
@@ -7489,31 +7634,31 @@ static int test_rec_layer(void)
     ui_rec_prefs = 0; rp_apply();
     go_title("ENV"); frame();
     n = ui.page;
-    press(B_REC);
-    ok = song.rec == 1u && transport_req == 1u && msg_is("HOLD [REC] QUICK");   /* (until it has been opened once) */
+    record_tap();
+    ok = song.rec == 1u && transport_req == 1u && msg_is("HOLD SAVE + REC");   /* (until it has been opened once) */
     frames(64);
-    press(B_REC);
+    record_tap();
     frames(500);
     ok &= ui.lock == LAYER_REC && ui.layer == LAYER_REC && layer_locked() && song.rec == 0u && transport_req == 0u &&
-          ui.page == n && !fm1_in.buttons && !msg_is("HOLD [REC] QUICK") && ((layer_seen >> LAYER_REC) & 1u);
+          ui.page == n && !fm1_in.buttons && !msg_is("HOLD SAVE + REC") && ((layer_seen >> LAYER_REC) & 1u);
     key_down(white(1)); frame(); key_up(white(1)); frame();
     turn(EN_K2, 1);
     ok &= click_mode == 1u && cin_bars == 1u && !gates() && ui.lock == LAYER_REC;
-    press(B_PLAY);                                      /* PLAY works in it */
+    transport_tap();                                      /* PLAY works in it */
     ok &= transport_req == 1u && ui.lock == LAYER_REC;
     transport_req = 0;
-    press(B_REC);                                       /* a tap: closed, nothing armed */
+    record_tap();                                       /* a tap: closed, nothing armed */
     frames(16);
     ok &= !ui.lock && !ui.layer && song.rec == 0u && ui.page == n && !lys.rp_dirty;
     bad += check("#83 REC double tapped: locked, the arming as before; keys, knobs, PLAY; a REC tap closes it", ok);
     ui_power_on();
     song.playing = 1;
-    press(B_REC); frames(64); press(B_REC); frames(100);
+    record_tap(); frames(64); record_tap(); frames(100);
     ok = ui.lock == LAYER_REC && song.rec == 0u && song.playing && transport_req == 0u;
-    press(B_REC); frames(16);
+    record_tap(); frames(16);
     song.playing = 0;
     press(B_GLO); press(B_GLO); frames(100);            /* another layer locked: REC still arms, the lock stays */
-    press(B_REC);
+    record_tap();
     ok &= ui.lock == LAYER_GLO && song.rec == 1u;
     bad += check("  playing: the transport stays; in GLO's lock a REC tap arms, GLO stays locked", ok);
     return bad;
@@ -8013,7 +8158,7 @@ static int test_usb_level(void)
 /* 1.1 (Discussion #131) MENU > AUDIO CLICK (OFF REC ON), CLICK LEVEL (LOW MID HIGH), COUNT-IN (OFF 1 BAR 2 BARS): OFF / MID /
  * OFF by default and in every older setting; a knob applies at once (click.c, seq.c); saved and read back, a stored 3
  * (no value) the default. The count-in from the UI: REC while stopped arms and counts in, the screen counts 4 3 2 1 (the
- * beat's cell moves), PLAY's green LED on each beat (its own dark), the STEP keys' entry paused, PLAY stops it (the page
+ * beat's cell moves), the STEP keys' entry paused, SAVE + PLAY stops it (the page
  * back); at its end the sequencer plays and the page is back */
 static uint16_t px_at(uint32_t x, uint32_t y) { return host_screen[y * 240u + x]; }
 static void cin_beat(void)                       /* the audio until the count-in's next beat (or its end) */
@@ -8026,6 +8171,7 @@ static int test_click_menu(void)
 {
     int bad = 0, ok;
     uint32_t i;
+    uint16_t step_pixels[2];
     ui_power_on();
     frame();
     ok = !ui_rec_prefs && click_mode == CLICK_OFF && click_lvl == 1u && !cin_bars &&
@@ -8077,9 +8223,11 @@ static int test_click_menu(void)
     menu_put(MI_COUNTIN, 1u);
     go_page(GR_ROLL);
     frame();
-    press(B_REC);                                       /* (#133: on STEP REC arms step recording, stopped) */
+    record_tap();                                       /* (#133: on STEP REC arms step recording, stopped) */
+    step_pixels[0] = px_at(16, CI_Y + 4);
+    step_pixels[1] = px_at(16 + 56, CI_Y + 4);
     ok = (song.rec & 1u) && transport_req == 0u && !live_rec_sel();
-    press(B_PLAY);
+    transport_tap();
     ok &= transport_req == 1u;
     events_block(CTL);
     ok &= seq_counting() && !song.playing && cin_left == 4u && live_rec_sel();
@@ -8088,7 +8236,7 @@ static int test_click_menu(void)
         uint16_t now0 = px_at(16, CI_Y + 4), next0 = px_at(16 + 56, CI_Y + 4);
         ok &= now0 != next0;                            /* the first beat's cell lit, the next not */
         ui_leds();
-        ok &= (fm1_led[8] & 2u) != 0u;                  /* PLAY's green: on the beat */
+        ok &= !(fm1_led[8] & 2u);                      /* Green is reserved for HOLD. */
         for (i = 0; i < 400u; i++) events_block(CTL);    /* (~0.3 s: past the first quarter of the beat) */
         ui_leds();
         ok &= !(fm1_led[8] & 2u);
@@ -8096,23 +8244,25 @@ static int test_click_menu(void)
         frame();
         ok &= cin_left == 3u && px_at(16 + 56, CI_Y + 4) == now0 && px_at(16, CI_Y + 4) == next0;   /* the cell moved */
         ui_leds();
-        ok &= (fm1_led[8] & 2u) != 0u;
+        ok &= !(fm1_led[8] & 2u);
     }
-    bad += check("count-in from the UI: REC on STEP arms, PLAY counts in (STEP entry paused); 4 3 2 1 on screen; PLAY's green on the beats", ok);
-    press(B_PLAY);
+    bad += check("count-in from the UI: REC on STEP arms, transport counts in; 4 3 2 1 on screen, HOLD LED off", ok);
+    transport_tap();
     ok = transport_req == 2u;
     events_block(CTL);
     frame();
-    ok &= !seq_counting() && !song.playing && (song.rec & 1u) && px_at(16, CI_Y + 4) == px_at(16 + 56, CI_Y + 4);
+    ok &= !seq_counting() && !song.playing && (song.rec & 1u) && cur_page()->graph == GR_ROLL &&
+          px_at(16, CI_Y + 4) == step_pixels[0] && px_at(16 + 56, CI_Y + 4) == step_pixels[1];
     bad += check("PLAY while counting in stops it: nothing plays, still armed, the page back", ok);
-    press(B_PLAY);
+    transport_tap();
     events_block(CTL);
     ok = seq_counting() && cin_left == 4u;
     for (i = 0; i < 4u; i++) cin_beat();
     frame();
-    ok &= !seq_counting() && song.playing && trk[0].seq_idx == 0u && px_at(16, CI_Y + 4) == px_at(16 + 56, CI_Y + 4);
+    ok &= !seq_counting() && song.playing && trk[0].seq_idx == 0u && cur_page()->graph == GR_ROLL &&
+          px_at(16, CI_Y + 4) == step_pixels[0] && px_at(16 + 56, CI_Y + 4) == step_pixels[1];
     bad += check("PLAY armed and stopped: the count-in again; at its end the sequencer plays from step 1, the page back", ok);
-    press(B_PLAY);
+    transport_tap();
     events_block(CTL);
     menu_put(MI_COUNTIN, 0u);
     stop_transport();
@@ -8247,7 +8397,7 @@ static int test_bpm_lock(void)
     bad += check("#58 BPM LOCK ON: SELECT leaves the tempo on HOME and the pages, \"BPM LOCKED\" once per turn burst", ok);
 
     /* ON: HOME > CLOCK's BPM knob (up to 1.1.5 GLO > GLOBAL's) */
-    go_home(); press(B_HOME); press(B_HOME); frame();   /* (HOME > MIXER > CLOCK) */
+    go_title("CLOCK"); frame();
     b0 = song.g[G_BPM];
     turn(EN_K1, 1);
     ok = str_eq(cur_page()->title, "CLOCK") && cur_page()->id[0] == G_BPM && song.g[G_BPM] == b0 + 1;
@@ -9356,7 +9506,7 @@ static int test_fm6_ops(void)
  * bar, an empty step's stub, a TIE carried on from its note, an accent taller, the step playing on its raised cell,
  * LEN > 16 on the play head's page (stopped: the selected track's cursor page, the others' first) with its pips, DRUM
  * hits as pads (two for two hits), MUTE (its badge, the steps DIM), the selected row THEME, the meter; HOME's knobs
- * still edit the selected track, ALGORITHM moves the selection, HOME's tap still goes HOME > MIXER > CLOCK > HOME;
+ * still edit the selected track, ALGORITHM moves the selection, and SELECT in PAGE mode reaches MIXER and CLOCK;
  * MENU > LARGE: the cards as on a list page, the rows in the panel */
 static uint16_t tr_px(int32_t x, int32_t y) { return swap16(host_screen[(uint32_t)y * 240u + (uint32_t)x]); }
 static int32_t tr_y(uint32_t c) { return Y_GRAPH + (int32_t)c * TR_PITCH; }
@@ -9643,7 +9793,7 @@ static int test_home_tracks(void)
     ok &= tr_px(tr_x(0), tr_y(2) + TR_SB - 3) == T_THEME && tr_px(3 + 222 - kc_w(KC_MUTE) + 2, tr_y(2) + TR_NY(0) + 4) != T_KEY;
     bad += check("1.3 HOME > TRACKS: MUTE: its badge, the steps DIM; unmuted again: as before; the output meter", ok);
 
-    /* HOME's knobs: the selected track's; ALGORITHM moves the selection; HOME tapped: MIXER, CLOCK, HOME */
+    /* HOME's knobs edit the selected track; ALGORITHM moves the selection. */
     song.sel = 2; ui.force = 1; frame();
     id = ENGINES[trk[2].eng_req % NENGINES]->knob[0];
     v0 = trk[2].p[id];
@@ -9662,12 +9812,13 @@ static int test_home_tracks(void)
     if (trk[3].p[id] == v0) turn(EN_K2, 4);
     ok &= trk[3].p[id] != v0;
     bad += check("1.3 HOME > TRACKS: K1..K4 edit the selected track (HOME's four), ALGORITHM moves the selected row", ok);
-    press(B_HOME); ok = !ui.home && cur_page()->graph == GR_TRK;
-    press(B_HOME); ok &= !ui.home && str_eq(cur_page()->title, "CLOCK");
+    menu_put(MI_SELECT, SEL_PAGE);
+    turn(EN_SELECT, 1); ok = !ui.home && cur_page()->graph == GR_TRK;
+    turn(EN_SELECT, 1); ok &= !ui.home && str_eq(cur_page()->title, "CLOCK");
     press(B_HOME); ok &= ui.home;
     frame();
     ok &= tr_px(3 + 22, tr_y(3) + 1) == T_THEME;
-    bad += check("1.3 HOME > TRACKS: HOME tapped still goes HOME > MIXER > CLOCK > HOME (the rows back)", ok);
+    bad += check("HOME > TRACKS: SELECT reaches MIXER and CLOCK; HOME brings the track rows back", ok);
 
     ui_prefs |= PREF_LARGE;                             /* MENU > LARGE: the cards as on a list page, the rows */
     ui.force = 1; frame();
@@ -10002,13 +10153,13 @@ static int test_ux18(void)
 
     ui_power_on();
     ui.menu = 1; song.playing = 1; transport_req = 0;
-    press(B_PLAY);
+    transport_tap();
     ok = transport_req == 2u && ui.menu;
     song.playing = 0; transport_req = 0;
-    press(B_PLAY);
+    transport_tap();
     ok &= transport_req == 0u && ui.menu;
     ui.menu = 0; ui.confirm = CF_CLEAR_SONG; song.playing = 1;
-    press(B_PLAY);
+    transport_tap();
     ok &= transport_req == 2u && ui.confirm == CF_CLEAR_SONG;
     ui.confirm = 0; song.playing = 0; transport_req = 0;
     bad += check("1.8 PLAY stops from the menu and a dialog (they stay), starts nothing there", ok);
@@ -10034,10 +10185,35 @@ static int test_ux18(void)
     return bad;
 }
 
+static int test_terracotta_controls(void)
+{
+    int bad = 0;
+    ui_power_on_sound(TRK_DEF[0][1]);
+    track_t *t = TSEL;
+    bad += check("Terracotta boots on HOME with saw 8', square 16' and legato",
+                 ui.home && terra_voice(t) && t->p[P_E0] == AW_TERRA && t->p[P_E3] == 1 &&
+                 t->p[P_E6] == 2 && t->p[P_E7] == 1 && t->p[P_VOICE] == V_LEGATO);
+    turn(EN_PRESET, 1);
+    press(B_ENV);
+    turn(EN_ALGO, -1);
+    press(B_HOME);
+    bad += check("Terracotta: register turns in HOME and ENV keep the preset and track",
+                 ui.home && song.sel == 0 && t->preset == TERRA_PRESET && t->p[P_E6] == 3 && t->p[P_E7] == 0);
+    turn(EN_K3, -1);
+    turn(EN_K4, 1);
+    bad += check("Terracotta HOME: K3 mixes the oscillators and K4 detunes OSC2",
+                 t->p[P_E2] < 72 && t->p[P_E1] > 8);
+    go_page(GR_BROWSE);
+    turn(EN_PRESET, -1);
+    bad += check("Terracotta: PRESETS still browses sounds on SAVE > PRESETS", t->preset == TERRA_PRESET - 1u);
+    return bad;
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
     int bad = 0;
+    bad += test_terracotta_controls();
     bad += test_large_face();
     bad += test_sound_loads();
     bad += test_patterns();
@@ -10077,6 +10253,8 @@ int main(void)
     bad += test_fx_map();
     bad += test_layer_lock();
     bad += test_rec_layer();
+    bad += test_stage_notes();
+    bad += test_delay_throw_button();
     bad += test_seq_tools();
     bad += test_edit_quick_actions();
     bad += test_menu_prefs();

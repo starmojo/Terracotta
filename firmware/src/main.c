@@ -104,6 +104,7 @@ static void fm1_main(void)
 #if FELUCCA_CPU2
     uint8_t c1_told = 0;                                /* 2ND CORE MISREAD shown (and ON cleared) */
 #endif
+    menu_put(MI_SELECT, SEL_PAGE);                      /* A saved setting overrides this default. */
     persist_boot();
 #if FELUCCA_OTA
     if (flash_ok)

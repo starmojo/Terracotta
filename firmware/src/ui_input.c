@@ -354,7 +354,7 @@ static uint32_t song_leds(void);
 static int idle_leds(void)
 {
     int due = (ui_idle & 1u) && !(ui_prefs & PREF_ANIM_OFF) && !song.playing && !seq_counting() && !chain_busy() &&
-              !song.rec && !transport_req && !ui.layer && !ui.lock && !ui.menu && !ui.confirm && !ui.uboot && !name_on() &&
+              !song.rec && !transport_req && !stage_hold && !ui.layer && !ui.lock && !ui.menu && !ui.confirm && !ui.uboot && !name_on() &&
               !(fm1_in.notes | fm1_in.buttons) && !panel_moved && !play_leds() && fm1_ms - scrn.idle >= IDLE_LEDS_MS;
     if (!due) {
         if (fm1_led_idle_on())
@@ -423,7 +423,7 @@ static void ui_leds(void)
         led_put(nl, panel.btn[B_FX], 1);                /* FX LATCH: lit while an effect or a macro is on */
     if (ui.layer)                                       /* the layer's button breathes while its map is up */
         led_put(nb, panel.btn[layer_btn()], 1);
-    led_put(nl, panel.btn[B_REC], song.rec != 0u && ui.layer != LAYER_REC);   /* (its layer: it breathes) */
+    led_put(nl, panel.btn[B_REC], perf_button_echo);
     k = oct_leds();
     led_put(nl, panel.btn[B_OCTDN], (int)(k & 1u));
     led_put(nl, panel.btn[B_OCTUP], (int)((k >> 1) & 1u));
@@ -446,7 +446,7 @@ static void ui_leds(void)
     }
     for (k = 0; k < NB; k++)
         led_put(nd, panel.btn[k], 1);
-    if (song.playing || seq_counting())                 /* playing: PLAY's green, its own LED dark in every mode */
+    if (song.playing || seq_counting() || stage_hold)    /* Keep the white LED off while the green HOLD LED is lit. */
         led_clear(nd, panel.btn[B_PLAY]);
     for (c = 0; c < FM1_NCOL; c++) {
         if (mode == LEDS_INV) {                         /* INV: the active ones dark, the rest lit (1.5.6, #212: */
@@ -464,7 +464,7 @@ static void ui_leds(void)
         nl[c] &= (uint8_t)~nb[c];                       /* breathing: neither lit (INV's idle) nor the glow */
         nd[c] &= (uint8_t)~nb[c];
     }
-    if (song.playing || (seq_counting() && cin_pos < click_beat_len() / 4u))   /* counting in: green on each beat */
+    if (stage_hold)
         nl[LED_PLAY_GREEN >> 3] |= (uint8_t)(1u << (LED_PLAY_GREEN & 7u));
     fm1_led_dim_level(mode == LEDS_DIM_LO || inv == 1u);   /* (INV LO: the darker mid level, ~8 %; HI ~12.5 %) */
     for (c = 0; c < FM1_NCOL; c++) {
@@ -586,7 +586,7 @@ static uint32_t song_leds(void)
     return 0;
 }
 
-/* REC tap on every page: arm / disarm recording on the selected track without navigating; arming while stopped
+/* SAVE + REC: arm / disarm recording on the selected track without navigating; arming while stopped
  * starts the transport too (live recording), except on STEP's piano roll (1.2, Discussion #133): there it arms step
  * recording and the transport stays stopped: the keys write the cursor step (seq_entry), PLAY then records live.
  * SEQ + REC explicitly selects cursor entry even while playing (step_rec_toggle). */
@@ -1548,11 +1548,41 @@ static void ui_notices(void)
 static void ui_input(void)
 {
     uint32_t pressed = fm1_input_edges(0), notes = fm1_input_note_edges(), now = fm1_ticks(), id, b, k;
+    uint32_t buttons = fm1_in.buttons, rec_bit = 1u << panel.btn[B_REC], save_bit = 1u << panel.btn[B_SAVE];
+    uint32_t arp_bit = 1u << panel.btn[B_ARP], play_bit = 1u << panel.btn[B_PLAY];
+    uint32_t stage = pressed & (arp_bit | play_bit);
     uint32_t home, rec, save;
     uint32_t oct;
     uint32_t lay, combo = 0, lytap, lkeys, glo, kq = 0;
     int32_t s, sel = 0, ks[4] = {0, 0, 0, 0};
     static uint32_t lock_ms;                            /* BPM LOCK: the last locked SELECT turn (fm1_ms | 1; 0 none) */
+    if (stage && (buttons & save_bit)) {
+        ui.save_t0 |= 2u;                               /* SAVE + ARP/PLAY keeps the original actions. */
+        pressed &= ~save_bit;
+        stage = 0;
+    } else if (buttons & ly_bit(LAYER_GLO)) {
+        stage &= ~play_bit;                             /* Keep GLO + PLAY for transport restart. */
+    }
+    if (stage & arp_bit) {
+        fm1_irq_off();
+        stage_hold = 0;
+        stage_kill_req = 1;
+        fm1_irq_on();
+    } else if (stage & play_bit) {
+        stage_hold ^= 1u;
+    }
+    if (pressed & buttons & rec_bit) {
+        ui.rec_step = (buttons & (1u << panel.btn[B_SEQ])) != 0u;
+        perf_button_echo = !ui.rec_step && !(buttons & save_bit);
+        if (buttons & save_bit) {
+            ui.save_t0 |= 2u;                           /* SAVE is the recorder modifier, so consume its own gesture. */
+            pressed &= ~save_bit;
+        }
+    }
+    if (!(buttons & rec_bit))
+        perf_button_echo = 0;
+    if (perf_button_echo || !(buttons & rec_bit))
+        pressed &= ~rec_bit;
     midi_take();                                        /* (MIDI IN notes: lights, SCREEN WAKE, AUTO SELECT's) */
     midi_pc_poll();                                     /* MIDI Program Change (before fm6_poll: a bank voice) */
     fm6_poll();                                         /* FM6: PTCH turned -> its patch */
@@ -1572,6 +1602,7 @@ static void ui_input(void)
     follow_poll();                                      /* (1.6, #242: SEQ's roll follows the play position) */
     if (scr_input(pressed, notes))                      /* MENU > SCREEN OFF: dark, or the wake gesture: swallowed */
         return;                                         /* (before the buttons' timers: no tap or hold after it) */
+    pressed &= ~stage;
     if (mom.n && !mom_down()) {                         /* MOMENTARY: LFO let go (or the menu, a layer ..): back */
         mom_restore();
         ui_message("BACK");
@@ -1582,7 +1613,7 @@ static void ui_input(void)
         ui_message("KEPT");
     }
     home = btn_hold(&ui.home_t0, B_HOME, now, 1);
-    rec = btn_hold(&ui.rec_t0, B_REC, now, 0);          /* (a tap; held, the REC layer: ui_layer.c) */
+    rec = ui.rec_t0 || (pressed & rec_bit) ? btn_hold(&ui.rec_t0, B_REC, now, 0) : BT_NONE;
     save = btn_hold(&ui.save_t0, B_SAVE, now, !ui.menu && !ui.confirm);   /* held: UNDO (ui.c undo_swap) */
     layer_lock_input(pressed);                          /* (#83: a button closes a locked layer) */
     layer_arm(pressed, now);
@@ -1660,7 +1691,7 @@ static void ui_input(void)
         }
     }
     if (rec == BT_TAP && !ui.menu && !ui.confirm && !name_on()) {   /* REC pressed in another layer (REC alone: */
-        if (fm1_in.buttons & (1u << panel.btn[B_SEQ]))  /* its layer's tap); nothing in the menu, a dialog or NAME; */
+        if (ui.rec_step)
             step_rec_toggle();                          /* SEQ held: STEP REC / LIVE REC (#256) */
         else
             rec_tap();
@@ -1756,7 +1787,7 @@ static void ui_input(void)
     if (lytap)                                          /* a layer's button acts on release (held: the layer; SEQ's */
         layer_tap(lytap);                               /* on every page since 1.2, its tap the SEQ pages) */
     if (home == BT_TAP)                                 /* HOME acts on release: a hold opens the menu */
-        home_tap();
+        go_home();
     cursor_fix();                                       /* LEN may have changed (knob, editor, load) */
     for (id = 0; id < 14u; id++) {
         if (!((pressed >> id) & 1u))
@@ -1838,10 +1869,23 @@ static void ui_input(void)
      * pass runs, so one landing after the layer's read went to the page as well: KNOB 1..4 edited the layer's control
      * and the page under it (HOME's sound, motion recorded), PRESETS could load a sound. They stay for the next pass */
     kq |= lay;
-    if (!lay && (s = panel_enc(EN_PRESET)) != 0)
-        presets_turn(s);
-    if (!lay && (s = panel_enc(EN_ALGO)) != 0)     /* ALGORITHM: the selected track, on every page */
-        track_select((uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0, NTRK - 1));
+    if (!lay) {
+        uint32_t fam = cur_page()->fam;
+        int feet = terra_voice(TSEL) && (ui.home ? !home_tracks()
+                  : fam == FAM_ENV || fam == FAM_LFO || fam == FAM_FX || fam == FAM_EDIT);
+        if ((s = panel_enc(EN_PRESET)) != 0) {
+            if (feet)
+                TSEL->p[P_E6] = (int16_t)clamp(TSEL->p[P_E6] + s, 0, 3);
+            else
+                presets_turn(s);
+        }
+        if ((s = panel_enc(EN_ALGO)) != 0) {
+            if (feet)
+                TSEL->p[P_E7] = (int16_t)clamp(TSEL->p[P_E7] + s, 0, 3);
+            else
+                track_select((uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0, NTRK - 1));
+        }
+    }
     if ((s = glo ? sel : panel_enc(EN_SELECT)) != 0) {   /* SELECT knob = global tempo; */
         if (!glo && sel_mode() >= SEL_MODW) {         /* MENU > SELECT MODW / VEL (1.5.6, #84): it plays */
             sel_play(sel_mode(), s);

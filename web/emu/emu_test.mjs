@@ -4,8 +4,8 @@
 // tests/host/emu_test.mjs (charlesvestal/fm1-x0x, GPL-3.0).
 //   node web/emu/emu_test.mjs build/emu/felucca.wasm [NATIVE.f32]
 // Checks: it boots (splash, then HOME on the screen, the HOME LED; the power-on LED sweep under the splash, over by
-// 1 s), a held key sounds and lights its LED, PLAY
-// starts the sequencer (PLAY's green LED), a user preset saved from the panel (SAVE, OCT+, OCT+) reaches the flash,
+// 1 s), a held key sounds and lights its LED, SAVE + PLAY starts the sequencer,
+// a user preset saved from the panel (SAVE, OCT+, OCT+) reaches the flash,
 // and the flash sectors kept as the page keeps them bring it back in a fresh instance; the same gestures twice
 // give the same audio (deterministic), with NATIVE.f32 (web/emu/native_check.c) the native build's, bit for bit.
 // Then the cost: 1 s of a heavy song (FM6, PHYS, GRAIN chords, DRUM) against real time (BENCH_MAX, default 0.5:
@@ -44,7 +44,7 @@ async function device(saved) {
       d.frames += m;
     }
   };
-  d.tap = (b) => { ex.web_buttons(1 << b); d.render(60); ex.web_buttons(0); d.render(60); };
+  d.tap = (...buttons) => { ex.web_buttons(buttons.reduce((mask, b) => mask | 1 << b, 0)); d.render(60); ex.web_buttons(0); d.render(60); };
   d.turn = (role, n) => { for (let i = 0; i < Math.abs(n); i++) { ex.web_enc(role, Math.sign(n)); d.render(40); } };
   Object.defineProperty(d, "samples", { get: () => new Float32Array(d.kept) });
   d.screen = () => new Uint16Array(mem.buffer, ex.web_screen(), 240 * 240).slice();
@@ -71,6 +71,61 @@ const home = a.screen();
 check(`boots: the splash, then HOME (${colours(home)} colours), the HOME LED lit`,
       splash > 1 && colours(home) > 4 && (a.ex.web_lit_buttons() >> B.HOME & 1) === 1);
 check("silent at rest", a.peak === 0);
+{
+  const t = await device(null);
+  t.render(1200);
+  const home = t.screen();
+  t.turn(EN.PRESETS, 1);
+  const high = t.screen();
+  t.turn(EN.PRESETS, -1);
+  t.turn(EN.ALGO, -1);
+  const low = t.screen();
+  // Inspect the register cards between the header and the parameter strip.
+  const changes = (img, x0, x1) => {
+    let n = 0;
+    for (let y = 100; y < 142; y++)
+      for (let x = x0; x < x1; x++) n += img[y * 240 + x] !== home[y * 240 + x];
+    return n;
+  };
+  check("PRESETS changes OSC1's register card only; ALGORITHM changes OSC2's only",
+        changes(high, 0, 120) > 0 && changes(high, 120, 240) === 0 &&
+        changes(low, 0, 120) === 0 && changes(low, 120, 240) > 0);
+  t.turn(EN.ALGO, 1);
+  const spectrum = (keys, frequencies) => {
+    t.ex.web_keys(keys);
+    t.render(120);
+    t.kept.length = 0;
+    t.rec = true;
+    t.render(200);
+    t.rec = false;
+    const data = t.samples;
+    const n = data.length / 2;
+    return frequencies.map((hz) => {
+      let re = 0, im = 0;
+      for (let i = 0; i < n; i++) {
+        const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n);
+        const phase = i * 2 * Math.PI * hz / 44100;
+        re += w * data[i * 2] * Math.cos(phase);
+        im += w * data[i * 2] * Math.sin(phase);
+      }
+      return 4 * Math.hypot(re, im) / n;
+    });
+  };
+  const [bass, saw, secondBefore] = spectrum(1 << 7, [131.4, 261.6, 196.9]); // C4
+  const [secondHeld] = spectrum((1 << 7) | (1 << 14), [196.9]);             // C4 and G4
+  const [secondReleased] = spectrum(1 << 7, [196.9]);
+  check(`default C4 has OSC2 at 131 Hz (${bass.toFixed(3)}) and OSC1 at 262 Hz (${saw.toFixed(3)})`,
+        bass > 0.01 && saw > 0.01);
+  check("holding G4 moves OSC2 to 197 Hz until G4 is released",
+        secondHeld > 0.01 && secondHeld > 8 * Math.max(secondBefore, secondReleased));
+  t.turn(EN.PRESETS, 1);
+  const [bassWithHigh, sawHigh] = spectrum(1 << 7, [131.4, 523.3]);
+  t.turn(EN.PRESETS, -1);
+  t.turn(EN.ALGO, -1);
+  const [bassLow, sawWithLow] = spectrum(1 << 7, [65.7, 261.6]);
+  check("register controls shift their own fundamentals by one octave",
+        sawHigh > 0.01 && bassLow > 0.01 && bassWithHigh > bass / 2 && sawWithLow > saw / 2);
+}
 a.ex.web_keys(1 << 7);                                        // C4
 a.render(300);
 const keyLit = (a.ex.web_lit_keys() >> 7) & 1;
@@ -87,12 +142,37 @@ check(`a MIDI note in (USB-MIDI's queue) sounds (peak ${a.peak.toFixed(3)})`, a.
 const draws = a.ex.web_screen_draws();
 a.turn(EN.K1, 3);
 check("KNOB 1 redraws the screen", a.ex.web_screen_draws() > draws);
-a.tap(B.PLAY);
+a.tap(B.SAVE, B.PLAY);
 a.render(1000);
-check("PLAY: the sequencer runs, PLAY's green LED", a.ex.web_playing() === 1 && (a.ex.web_lit_buttons() >> 14 & 1) === 1);
-a.tap(B.PLAY);
+check("SAVE + PLAY starts the sequencer; the green LED is reserved for HOLD", a.ex.web_playing() === 1 && !(a.ex.web_lit_buttons() & (1 << 14)));
+a.tap(B.SAVE, B.PLAY);
 a.render(300);
-check("PLAY again stops it", a.ex.web_playing() === 0);
+check("SAVE + PLAY stops the sequencer", a.ex.web_playing() === 0);
+{
+  const t = await device(null);
+  t.render(1200);
+  t.tap(B.PLAY);
+  t.ex.web_keys(1 << 7);
+  t.render(150);
+  t.ex.web_keys(0);
+  t.tap(B.FX);
+  t.peak = 0;
+  t.render(1100);
+  const sustained = t.peak;
+  check("HOLD keeps the panel note audible on the FX page and lights PLAY green", sustained > 0.01 &&
+        !!(t.ex.web_lit_buttons() & (1 << 14)) && !t.ex.web_playing());
+  t.ex.web_midi(0x90, 67, 100);
+  t.render(150);
+  t.tap(B.ARP);
+  t.peak = 0;
+  t.render(600);
+  check("KILL drops HOLD and the sounding MIDI note without leaving FX", t.peak < sustained / 10 &&
+        !(t.ex.web_lit_buttons() & (1 << 14)) && !!(t.ex.web_lit_buttons() & (1 << B.FX)));
+  t.ex.web_midi(0x80, 67, 0);
+  t.ex.web_midi(0x90, 67, 100);
+  t.render(150);
+  check("A new MIDI press of the killed note sounds", t.peak > 0.01);
+}
 a.ex.web_buttons(1 << B.FX);                                  // #119: FX held, its map: the effects breathe
 a.render(800);
 const brK = a.ex.web_breath_keys(), brB = a.ex.web_breath_buttons(), litK = a.ex.web_lit_keys();
@@ -179,7 +259,7 @@ stepLive.render(1000);
 stepLive.ex.web_test_heavy();
 stepLive.tap(B.SEQ);
 stepLive.turn(EN.K1, 8);
-stepLive.tap(B.PLAY);
+stepLive.tap(B.SAVE, B.PLAY);
 const modeGesture = () => {
   stepLive.ex.web_buttons(1 << B.SEQ); stepLive.render(60);
   stepLive.ex.web_buttons((1 << B.SEQ) | (1 << B.REC)); stepLive.render(60);
@@ -209,16 +289,26 @@ check("SEQ + REC again: LIVE REC keeps the cursor, records at the playhead",
       stepLive.ex.web_test_step_record_mask() === 0 && stepLive.ex.web_playing() === 1 &&
       stepLive.ex.web_test_cursor() === 4 && stepLive.ex.web_test_step_note(4, 3) === beforeLiveNotes[4] &&
       beforeLiveNotes.some((note, i) => stepLive.ex.web_test_step_note(i, 3) !== note));
-stepLive.tap(B.REC);
-check("normal REC disarms without stopping playback", stepLive.ex.web_playing() === 1 &&
-      !(stepLive.ex.web_lit_buttons() & (1 << B.REC)));
+stepLive.ex.web_buttons(1 << B.REC); stepLive.render(60);
+check("REC lights while throwing echo", !!(stepLive.ex.web_lit_buttons() & (1 << B.REC)));
+stepLive.ex.web_buttons(0); stepLive.render(60);
+check("REC release clears the echo LED", !(stepLive.ex.web_lit_buttons() & (1 << B.REC)));
+stepLive.ex.web_buttons((1 << B.SAVE) | (1 << B.REC)); stepLive.render(60);
+stepLive.ex.web_buttons(0); stepLive.render(60);
+const stepNotes = () => Array.from({length: 16}, (_, i) =>
+  Array.from({length: 4}, (_, n) => stepLive.ex.web_test_step_note(i, n)));
+const notesBefore = JSON.stringify(stepNotes());
+stepLive.ex.web_keys(1 << 25); stepLive.render(60);
+stepLive.ex.web_keys(0); stepLive.render(60);
+check("SAVE + REC disarms without stopping playback", stepLive.ex.web_playing() === 1 &&
+      JSON.stringify(stepNotes()) === notesBefore);
 
 // ---- deterministic: the same gestures, the same samples
 async function song() {
   const d = await device(null);
   d.render(500);
   d.ex.web_test_heavy();
-  d.tap(B.PLAY);
+  d.tap(B.SAVE, B.PLAY);
   d.rec = true;
   d.render(2000);
   return d;

@@ -188,6 +188,8 @@ it ever sees one. Today: SAMPLE SET and GRAIN SRC 1 and 4 (once TRANH, PERC) = 0
 66 55 77 DEEP TIGHT PERC. An editor of before 1.0.5 (first of a name = original) offers 66 10 77
 at 1..3 and hides 6 5 8: what it sets still plays the right kit, and the device answers with 6 5 8.
 
+Terracotta appends preset 12 to ANALOG (engine 0). In that mode, `P_E0` values 7–9 select OSC1 saw, square, and triangle. `P_E3` selects OSC2 saw, square, or triangle (0–2). `P_E6` and `P_E7` select the respective registers (0–3 for 32′, 16′, 8′, 4′). DESC continues to report the base ANALOG parameter descriptors. Wave values 0–6 keep their original parameter meanings.
+
 ## Commands
 
 | cmd | Request args | Reply args |
@@ -985,7 +987,7 @@ F7` (rc 0, 16 entries, the first CC74 on T4 id 98).
 
 ## CUSTOM palette (80-81; 1.6)
 
-COLOR (MENU > DISPLAY, Discussion #239, #244) has a palette of the user's as its 11th value, CUSTOM. A palette is five
+COLOR (MENU > DISPLAY, Discussion #239, #244) lists the user's CUSTOM palette after the built-in palettes. A palette is five
 stored colours, color1 color2 color3 primary secondary (1.7; 1.6 and before: BG SURF TEXT THEME ACCENT): color1 the
 background, color2 the identity colour (values, curves, selections; the card colour SURF is color1 + 12 % of it), color3
 the text, primary REC and the warnings, secondary the one active thing. The device derives the other tokens (SURF, MID,
@@ -998,9 +1000,7 @@ primary and secondary = ACCENT, once, at the first start of 1.7; 1.6 reading a 1
 the built-in palette that was in use before CUSTOM was chosen (the settings' palette field is never CUSTOM). INFO
 advertises `45 01 5` (five colours) after `4B 01 NCOND`; firmware without the tag answers neither command.
 
-While one is stored, CUSTOM is the 11th name of `UI_PALETTES` (cmd 36: count 11, the last "CUSTOM"), `UI_SET` id 0 takes
-10, `UI_STATE`'s palette byte is 10 while it is in use, and MENU's COLOR (id 0 in `MENU_DESC` / `MENU_SET`) has 11 values
-(max 10, the last "CUSTOM"). With none stored: 10 values as before, and `UI_SET` 0 with 10 answers rc 1.
+Terracotta adds TERRA at index 10 after Felucca's built-in palettes. CUSTOM is the last name in `UI_PALETTES` while one is stored. Use the advertised list to determine its index for `UI_SET`, `UI_STATE`, and MENU's COLOR. In Terracotta that index is 11, and in Felucca v1.8.4 it is 10.
 
 | cmd | Request args | Reply args |
 | --- | --- | --- |
@@ -1039,7 +1039,7 @@ advertises 9 (palette and favorites).
 | 38 FAV_SET | engine, preset v14, on/off | rc; when applied: engine, preset v14, on/off |
 
 UI_SET ids: 0 palette (0..count-1, the order of UI_PALETTES: GREY GREEN AMBER ICE VIOLET ROSE PAPER
-HI-CON NIGHT MONO; 1.0.2: GREY is the MONO of 1.0.1, MONO a new black and white palette; 1.6: CUSTOM last while one is stored), 1 font (retired: rc 2), 2 reserved, 3 preset filter (0 all, 1 favorites). Unsupported state
+HI-CON NIGHT MONO TERRA; CUSTOM last while one is stored), 1 font (retired: rc 2), 2 reserved, 3 preset filter (0 all, 1 favorites). Unsupported state
 fields are 127.
 Both u28 signatures are four least-significant-first 7-bit bytes; compare them
 to refresh changed favorites and user slots. Factory references use stable
@@ -1105,7 +1105,7 @@ before MIDI IN the first 21, 1.2 the first 23, 1.3 / 1.4 the first 24, 1.5 / 1.5
 
 | index | id | name | kind | values (min 0) | default | tab |
 | --- | --- | --- | --- | --- | --- | --- |
-| 0 | 0 | COLOR | 0 | 0..9: GREY GREEN AMBER ICE VIOLET ROSE PAPER HI-CON NIGHT MONO (the order of `UI_PALETTES`); 1.6: 10 CUSTOM while one is stored (CUSTOM palette, cmds 80, 81) | GREY | 0 DISPLAY |
+| 0 | 0 | COLOR | 0 | 0..10: GREY GREEN AMBER ICE VIOLET ROSE PAPER HI-CON NIGHT MONO TERRA (the order of `UI_PALETTES`); 11 CUSTOM while one is stored | TERRA | 0 DISPLAY |
 | 1 | 1 | STYLE | 0 | 0 FLAT, 1 LINE | FLAT | 0 DISPLAY |
 | 2 | 2 | LARGE | 0 | 0 OFF, 1 ON | OFF | 0 DISPLAY |
 | 3 | 3 | ANIM | 0 | 0 ON, 1 OFF, 2 IDLE (1.2: ON plus the LEDs' idle animation; firmware before: max 1) | ON | 0 DISPLAY |
@@ -1211,7 +1211,7 @@ Example (bytes in hex): `F0 7D 46 4C 48 04 F7` asks for index 4; the reply
 `F0 7D 46 4C 48 04 04 00 02 40 00 40 03 40 4C 45 44 53 00 4F 46 46 00 44 49 4D 20 4C 4F 00 44 49 4D 20 48 49 00 49 4E 56 00 00 44 49 53 50 4C 41 59 00 F7`
 is index 4, id 4, kind 0, value 2 (`02 40`), min 0 (`00 40`), max 3 (`03 40`), "LEDS", then "OFF" "DIM LO"
 "DIM HI" "INV", then tab 0 "DISPLAY" (1.0.4 firmware: the same reply without `00 44 49 53 50 4C 41 59 00`). `F0 7D 46 4C 49 04 03 40 F7` sets LEDS to INV and answers `F0 7D 46 4C 49 00 04 03 40 F7` (rc 0).
-`F0 7D 46 4C 49 00 32 40 F7` (COLOR 50) answers `F0 7D 46 4C 49 00 00 09 40 F7` (clamped to 9, MONO).
+`F0 7D 46 4C 49 00 32 40 F7` (COLOR 50) answers `F0 7D 46 4C 49 00 00 0A 40 F7` if CUSTOM is absent (clamped to 10, TERRA).
 `F0 7D 46 4C 49 0E 01 40 F7` sets COUNT-IN to 1 BAR and answers `F0 7D 46 4C 49 00 0E 01 40 F7` (1.1).
 `F0 7D 46 4C 49 16 74 3F F7` (TUNE -12) answers `F0 7D 46 4C 49 00 16 74 3F F7` (rc 0, 1.2).
 `F0 7D 46 4C 48 20 F7` answers `F0 7D 46 4C 48 20 7F F7` (no index 32; 1.5.5 before SCREEN WAKE: none past 30, `1F`; 1.5 / 1.5.1: none past 24, `19`; 1.3 / 1.4: none past 23, `18`; 1.2: none past 22, `17`; before MIDI IN: none past 20, `15`; before SCOPE: none past 17, `12`; before SCREEN OFF: none past 16, `11`; 1.2 before SCALE LEDS: none past 15, `10`; 1.1 firmware: none past 14, `0F`; 1.0.5: none past 11, `0C`).
@@ -1231,8 +1231,8 @@ opens, and a second footer row under a quick layer's map. OFF (the default) show
 (MENU's 1.2 flags byte, bit 3; older firmware keeps it and ignores it). Applied at once.
 
 SELECT (id 25, 1.5.5, Discussion #188; CONTROL now shows HOLD, KNOB ACCEL, FX LATCH, BPM LOCK, SCALE LEDS, STEP
-PREVIEW, CHORD ENTRY and SELECT, index 5..8, 16, 19, 20, 25): what the SELECT knob does. BPM (the default, as before)
-sets the tempo (BPM LOCK as it says); PAGE steps the pages of the family shown, as a tap of its button does (right) or
+PREVIEW, CHORD ENTRY and SELECT, index 5..8, 16, 19, 20, 25): what the SELECT knob does. BPM
+sets the tempo (BPM LOCK as it says); PAGE (the default on a fresh Terracotta setup) steps the pages of the family shown, forward (right) or
 back (left), round; HOME, MIXER and CLOCK are one round. With PAGE the tempo is GLO + SELECT, HOME > CLOCK's KNOB 1 and
 GLO's TAP; BPM LOCK does nothing then. A bit of the settings record (MENU's 1.2 flags byte, bit 4; older firmware keeps
 it and ignores it). Applied at once.

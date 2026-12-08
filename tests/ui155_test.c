@@ -136,7 +136,7 @@ static int select_page(void)
     b0 = song.g[G_BPM];
     turn(EN_SELECT, 2);
     ok &= song.g[G_BPM] == b0 + 2 && title_is("ENV");
-    bad += check("SELECT (#188): MENU > CONTROL > SELECT, BPM by default: SELECT sets the tempo as before", ok);
+    bad += check("MENU > CONTROL > SELECT in BPM mode: SELECT sets the tempo", ok);
 
     menu_put(MI_SELECT, 1);
     ok = menu_get(MI_SELECT) == 1u && favorites.factory[15][24] == (uint8_t)(before[24] | 0x10u);
@@ -181,7 +181,7 @@ static int select_page(void)
     b0 = song.g[G_BPM];
     turn(EN_K1, 1);
     ok &= song.g[G_BPM] == b0 + 1;                      /* CLOCK's KNOB 1: the tempo */
-    bad += check("  PAGE: HOME -> MIXER -> CLOCK -> HOME (as HOME's taps), back too; CLOCK's KNOB 1 still the tempo", ok);
+    bad += check("  PAGE: HOME -> MIXER -> CLOCK -> HOME, back too; CLOCK's KNOB 1 still the tempo", ok);
 
     go_title("EDIT 1"); frame();
     for (i = 0; i < 12u && ok; i++) {                   /* EDIT's pages: only the ones the engine shows */

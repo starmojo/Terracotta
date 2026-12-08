@@ -106,8 +106,9 @@ class CommandLineFixtures(unittest.TestCase):
             lines.append(f"{name}:\n")
             for i in range(count - 1):
                 lines.append(f" {0x100 + 2 * i:x}: 00 00  r0 += 1\n")
-            offset = 2 * (count - 1)
-            lines.append(f" {0x100 + offset:x}: 00 00  if r0 < r1 goto -{offset} <{name}: 100 >\n")
+            if count:
+                offset = 2 * (count - 1)
+                lines.append(f" {0x100 + offset:x}: 00 00  if r0 < r1 goto -{offset} <{name}: 100 >\n")
             lines.append(f" {0x100 + 2 * count:x}: 00 00  ret\n")
         self.dis.write_text("".join(lines))
 
@@ -209,10 +210,7 @@ class CommandLineFixtures(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
 
     def test_zero_cost_update_round_trip(self):
-        text = self.dis.read_text()
-        start = text.index("analog_render:\n")
-        end = text.index("phase_render:\n", start)
-        self.dis.write_text(text[:start] + "analog_render:\n 100: 00 00  ret\n" + text[end:])
+        self.write_dis(loops={"analog_render": 0})
         self.assert_status(self.cli(update="1"), 0)
         self.assertIn("analog_render 0\n", self.budget.read_text())
         self.assert_status(self.cli(), 0)

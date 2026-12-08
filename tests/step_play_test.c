@@ -59,16 +59,16 @@ int main(void)
     key_down(9); frame(); key_up(9); frame();
     bad += check("step live: LIVE REC leaves cursor untouched and records at playhead", ui.cursor == 12 &&
         !t->step[12].n && t->step[t->seq_idx].n);
-    press(B_REC);
+    record_tap();
     bad += check("step live: normal REC disarms", !song.rec && !step_record_mask && song.playing);
     mode_gesture();
     key_down(7); frame(); mode_gesture();
     bad += check("step live: mode change refuses held keys", step_record_mask == 1 && msg_is("RELEASE KEYS"));
     key_up(7); frame();
     frames(400);
-    press(B_REC); press(B_REC);
+    record_tap(); record_tap();
     bad += check("step live: REC double-tap lock restores STEP mode and arming", ui.lock == LAYER_REC && song.rec == 1 && step_record_mask == 1 && !rec_on(t));
-    press(B_REC); frames(400);
+    record_tap(); frames(400);
     track_select(1); cursor_set(4);
     key_down(7); frame(); key_up(7); frame();
     bad += check("step live: another unarmed track does not receive cursor notes", !trk[1].step[4].n && step_record_mask == 1);
@@ -81,7 +81,7 @@ int main(void)
     chain.running = 0;
     cin_bars = 1;
     seq_stop();
-    press(B_PLAY); events_block(64);
+    transport_tap(); events_block(64);
     bad += check("step live: STEP-only arming skips live-record count-in", song.playing && !seq_counting() && step_record_mask == 1);
     cin_bars = 0;
     seq_stop();

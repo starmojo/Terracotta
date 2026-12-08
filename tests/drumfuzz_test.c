@@ -90,10 +90,13 @@ static void fz_frame(void)
 }
 static void fz_press(uint32_t b)
 {
-    fm1_in.buttons |= 1u << panel.btn[b];
-    host_pressed |= 1u << panel.btn[b];
+    uint32_t mask = 1u << panel.btn[b];
+    if (b == B_PLAY)
+        mask |= 1u << panel.btn[B_SAVE];
+    fm1_in.buttons |= mask;
+    host_pressed |= mask;
     fz_frame();
-    fm1_in.buttons &= ~(1u << panel.btn[b]);
+    fm1_in.buttons &= ~mask;
     fz_frame();
 }
 static void fz_turn(uint32_t role, int32_t s)

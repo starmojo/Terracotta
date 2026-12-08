@@ -136,7 +136,7 @@ static uint32_t ux_luma(uint16_t c)        /* 0..255 */
     return ((c >> 11) * 255u / 31u * 54u + ((c >> 5) & 63u) * 255u / 63u * 183u + (c & 31u) * 255u / 31u * 19u) >> 8;
 }
 
-/* 1.6 (#244): a palette of the user's, the 11th (index NPALETTES, "CUSTOM"): the same five stored colours, the rest
+/* 1.6 (#244): a palette of the user's (index NPALETTES, "CUSTOM"): the same five stored colours, the rest
  * derived as for every palette, set from the editor (ui.c cpal_*; settings: favorites.factory[15][0..9, 12]). Not GREY
  * (no gray ramps) and not MONO: the channels blend as they are */
 static ui_pal_t ux_cust = {"CUSTOM", 0x0841, 0xFFDF, 0xEF5D, UI_REC_DARK, 0xFD20};

@@ -1,42 +1,54 @@
-# Felucca
+# Terracotta
 
-[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
+Terracotta is a firmware project for turning the M-VAVE FM-1 into a live-performance synthesizer. The two-oscillator Dreadbox Erebus Reissue inspires the sound and playing response. Greek black-figure pottery inspires the display.
 
-> Felucca is not actively maintained. I'm now developing [Fune](https://github.com/hugelton/Fune).
+## The instrument
 
-Felucca is open-source custom synthesizer firmware for the **M-VAVE FM-1**.
+The Terracotta voice starts with a saw at 8′ and a square at 16′. Each oscillator has its own waveform and register. Both pass through a driven mixer, a shared resonant low-pass filter, and one amplifier. Play a single key to hear both oscillators on the same note, or hold two keys to give the lower note to OSC1 and the higher note to OSC2.
 
-The FM-1 is the only supported hardware target. This project does not provide, maintain, or accept requests for ports to other devices or software platforms.
+Terracotta opens on HOME with both oscillators, their waveforms, and their current registers visible. K1 controls cutoff, K2 resonance, K3 oscillator mix, and K4 OSC2 detune. Turn PRESETS for OSC1's register and ALGORITHM for OSC2's. The first EDIT page has waveform controls on K1 and K4. To browse sounds, tap SAVE twice to open PRESETS, then turn the PRESETS encoder. The factory `TERRACOTTA` sound is in the ANALOG bank.
 
-## Install
+Press **PLAY/STOP** to toggle **HOLD**. With the green PLAY indicator lit, released notes from the keybed or MIDI keep sounding and new notes join them. Toggle HOLD off to release those notes while continuing to play the keys still down. Press **ARP** for **KILL** to silence all voices, turn HOLD off, and stop the transport.
 
-**Stable release: 1.8.4.** Connect your FM-1 by USB and use the [web installer](https://hugelton.github.io/Felucca/) in Chrome or Edge. The installer offers a way back to the official V15 or V16 firmware. Back up your projects and presets before changing firmware.
+Hold **REC** for **DELAY THROW**. Release it to restore the normal delay send and let the repeats decay. Press HOME to return to the filter controls in one step.
 
-**Newer FM-1 flash.** Some newer FM-1 units use UC25HQ80 flash (JEDEC ID `0xB36014`). 1.8.2 and later recognise it. On such a unit, 1.8.1 and earlier cannot start an update; see the [1.8.2 release notes](https://github.com/hugelton/Felucca/releases/tag/v1.8.2) for the way back through the official V15.
+## Development status
 
-## Project resources
+Oscillator SYNC and separate glide times are planned. The current firmware uses Felucca's effects and the `TERRA` palette. [Felucca baseline release](https://github.com/hugelton/Felucca/releases/tag/v1.8.4)
 
-- [Web installer](https://hugelton.github.io/Felucca/)
-- [Web editor](https://hugelton.github.io/Felucca/webapp/editor/) ([source](https://github.com/hugelton/Felucca-WebApp))
-- [Try it in your browser](https://hugelton.github.io/Felucca/webapp/try/): a demo of the firmware, no FM-1 needed
-- [Manual and release notes](https://github.com/hugelton/Felucca/wiki/Home)
-- [Building from source](BUILDING.md)
-- [Issue tracker](https://github.com/hugelton/Felucca/issues)
+Turn SELECT in PAGE mode to reach MIXER and CLOCK from HOME. An existing installation keeps its saved SELECT mode and palette. To try the defaults, choose **HOME (hold) → CONTROL → SELECT → PAGE** and **DISPLAY → COLOR → TERRA**.
 
-The firmware uses [Felucca-Engines](https://github.com/hugelton/Felucca-Engines) (MIT) for its built-in sound engines and [felucca-bsp](https://github.com/hugelton/felucca-bsp) (MPL-2.0) for the FM-1 hardware layer. Neither repository implies support for Felucca on other hardware.
+Hold **SAVE** first and tap **PLAY/STOP** for the sequencer transport, **ARP** for the arpeggiator pages, or **REC** to arm or disarm recording. Press the second button before SAVE's long-press action. Keep REC held to open the recording tools. **GLO + PLAY/STOP** restarts playback with the internal clock, and **SEQ + REC** switches step or live entry on the piano roll.
 
-## Development and support
+## Build from source
 
-Felucca focuses on the FM-1. Third-party modifications and ports are independent projects and are not tested or supported here. Contributions are considered at the maintainer's discretion; no development schedule or ongoing support is promised.
+Clone from an x86-64 Linux shell, such as Ubuntu in WSL on Windows. The source build uses the JieLi pi32v2 toolchain, the AC79 SDK, and Python 3 with Pillow and fontTools. The build guide explains setup and the `JIELI_TOOLCHAIN` and `AC79_SDK` paths. [Baseline build guide](https://github.com/hugelton/Felucca/blob/v1.8.4/BUILDING.md)
 
-Earlier ports to other platforms (a desktop with SDL2, a libretro core, PortMaster, the M5Stack CoreS3) are kept for research on the [research/platforms](https://github.com/hugelton/Felucca/tree/research/platforms) branch. They come with no guarantee or support; fork the repository to use them.
+```sh
+git clone --recurse-submodules https://github.com/starmojo/Terracotta.git
+cd Terracotta
+./build.sh
+tests/run_tests.sh
+```
 
-Felucca is developed with the assistance of AI coding agents (code, tests, documentation, translation, maintenance). Design, features, sounds and direction are the maintainer's or the community's; no generative AI is used for music, icons or artwork. See [On AI-Assisted Development and Responsibility](https://github.com/hugelton/Felucca/discussions/166).
+The baseline build writes its firmware package to `build/felucca.fwsc`.
 
-## Credits and licence
+## Browser emulator
 
-Felucca is free software under [GPL-3.0-only](LICENSE); the Hügelton Sample Pack is CC0 1.0. The engines and hardware layer retain their own licences. See [CREDITS.md](CREDITS.md) and [LICENSING.md](LICENSING.md).
+With Emscripten active, run these commands after the source build.
 
-M-VAVE and FM-1 are trademarks of their respective owners. Felucca is not affiliated with, endorsed by or supported by M-VAVE.
+```sh
+web/emu/build.sh
+python3 -m http.server 8790 --bind 127.0.0.1 --directory build/emu
+```
 
-Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
+Open the [local emulator](http://127.0.0.1:8790/), click **Switch on**, and play the on-screen keys or the computer keyboard. Press **-** for HOLD, **9** for KILL, and hold **=** for DELAY THROW. Hold **8** as SAVE for the original button actions. Drag the knobs vertically or scroll over them. Presets and settings are stored in the browser.
+
+## Documentation and license
+
+- [Project specifications](SPEC.md)
+- [Synthesis and playing behavior](specs/terracotta-synthesis.md)
+- [FM-1 control layout](specs/terracotta-fm1-ui.md)
+- [Changelog](CHANGELOG.md)
+
+Terracotta is based on Felucca by Hügelton Instruments. The firmware is GPL-3.0-only. The submodules and bundled assets retain their respective licenses. [Felucca licensing and component credits](https://github.com/hugelton/Felucca/blob/v1.8.4/LICENSING.md)

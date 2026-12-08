@@ -182,7 +182,8 @@ static struct {
     uint8_t bpm_t;               /* frames the BPM stays highlighted after a SELECT turn */
     uint8_t act;                 /* action pages: the column whose action OCT+ does, + 1; 0 = none (act_col) */
     uint8_t tl_clean;            /* SAVE > TOOLS: KNOB 2 turned on past INIT, CLEAN INIT picked (1.5.5, #190) */
-    uint32_t rec_t0;             /* REC press time: a tap arms (btn_hold, no hold: held, REC opens its layer) */
+    uint32_t rec_t0;             /* Modified REC press time for recording gestures. */
+    uint8_t rec_step;            /* SEQ was held when REC went down. */
     uint32_t save_t0;           /* SAVE press time (btn_hold: held = UNDO) */
     uint8_t confirm;             /* the OCT- / OCT+ dialog: CF_*, 0 = none */
     uint8_t confirm_trk;         /* the track it clears, the slot it overwrites */
@@ -512,10 +513,21 @@ static int lock_page_ok(uint32_t i)
             return 1;
     return 0;
 }
+static int terra_voice(const track_t *t)
+{
+    return ENGINES[t->eng_req % NENGINES] == &ENG_ANALOG && t->p[P_E0] >= AW_TERRA;
+}
+
+static uint32_t home_knob_id(const track_t *t, uint32_t k)
+{
+    static const uint8_t terra_knobs[] = {P_E4, P_E5, P_E2, P_E1};
+    return terra_voice(t) ? terra_knobs[k & 3u] : ENGINES[t->eng_req % NENGINES]->knob[k & 3u];
+}
+
 static uint32_t lock_id(uint32_t k)
 {
     uint32_t id = ui.plk_src && lock_page_ok(ui.plk_src - 1u) ? PAGES[ui.plk_src - 1u].id[k & 3u]
-                                                               : ENGINES[TSEL->eng_req % NENGINES]->knob[k & 3u];
+                                                               : home_knob_id(TSEL, k);
     return id < P_COUNT && motion_param(id) ? id : 0xFFu;
 }
 
@@ -799,25 +811,9 @@ static void go_home(void)
     help_start();
 }
 
-/* HOME tapped (1.2): HOME -> MIXER (up to 1.1.5 GLO's first page) -> CLOCK (up to 1.1.5 GLO > GLOBAL) -> HOME; from any
- * other page HOME. HOME's pages are FAM_TRK's, in PAGES order, always from the first (none remembered). Held: the menu
- * (ui_input) */
-static void home_tap(void)
-{
-    uint32_t i = ui.page + 1u;
-    if (ui.home) {
-        ui.fam_last[FAM_TRK] = 0;                     /* (open_family: the family's first, the MIXER) */
-        open_family(FAM_TRK);
-    } else if (cur_page()->fam == FAM_TRK && i < NPAGES && PAGES[i].fam == FAM_TRK) {
-        open_family(FAM_TRK);                         /* (on HOME's page again: the next one) */
-    } else {
-        go_home();
-    }
-}
-
 /* MENU > CONTROL > SELECT PAGE (1.5.5, Discussion #188): the SELECT knob steps the pages of the family shown, a detent
- * each: right as a tap of the family's button does, left back, round (the pages that show for the track's engine);
- * HOME, MIXER and CLOCK are one round, as HOME's taps go. A family of one page (GLO's SONG) stays */
+ * each, wrapping through the pages visible for the track's engine. HOME, MIXER and CLOCK are one round.
+ * A family of one page (GLO's SONG) stays. */
 static void page_turn(int32_t dir)
 {
     uint32_t fam = ui.home ? (uint32_t)FAM_TRK : cur_page()->fam, i, m = 0, at = 0;
@@ -1740,7 +1736,7 @@ static uint32_t preset_visible(uint32_t cur, uint32_t total, uint32_t row)
 static track_t *home_trk(uint32_t k) { return home_levels() ? &trk[k & 3u] : TSEL; }
 static const param_desc_t *home_param(uint32_t k, int16_t **vp)
 {
-    uint32_t id = home_levels() ? (uint32_t)P_LEVEL : ENGINES[TSEL->eng_req % NENGINES]->knob[k & 3u];
+    uint32_t id = home_levels() ? (uint32_t)P_LEVEL : home_knob_id(TSEL, k);
     *vp = &home_trk(k)->p[id];
     return track_desc(home_trk(k), id);
 }

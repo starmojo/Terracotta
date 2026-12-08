@@ -2230,6 +2230,60 @@ static void graph_song(void)
                      i < 4u ? "[K3] ADD SECTION" : "[SAVE] PROJECT A-D", T_MID, T_SURF, x0 - 10 - SG_X0);
     }
 }
+static void draw_terra_home(const track_t *t)
+{
+    const int16_t *p = t->p;
+    int32_t h = (int32_t)graph_h(), tall = h > 90;
+    int32_t foot[] = {clamp(p[P_E6], 0, 3), clamp(p[P_E7], 0, 3)};
+    int32_t wave[] = {clamp(p[P_E0] - AW_TERRA, 0, 2), clamp(p[P_E3], 0, 2)};
+    uint32_t sig = 0x54430000u | (uint32_t)(foot[0] | foot[1] << 2 | wave[0] << 4 | wave[1] << 6);
+    if (!ui.force && ui.graph_sig == sig)
+        return;
+    ui.graph_sig = sig;
+    cv_begin(240, (uint32_t)h, T_BG);
+    for (uint32_t i = 0; i < 2; i++) {
+        int32_t x = 4 + 118 * (int32_t)i;
+        int32_t cy = h - 40;
+        cv_rrect(x, 0, 114, h - 12, 4, T_SURF, T_BG);
+        cv_rect(x + 9, 5, 96, 2, T_THEME);
+        cv_text_on(x + 9, 10, &AF_S, i ? "OSC2" : "OSC1", T_THEME, T_SURF);
+        cv_text_r(x + 105, 10, &AF_S, TERRA_WAVE[wave[i]], T_TEXT, T_SURF);
+        if (tall) {
+            const char *label = TERRA_FEET[foot[i]];
+            char number[3] = {label[0], label[1] == '\'' ? 0 : label[1], 0};
+            int32_t end = cv_text_in(x, 28, 109, &AF_L, number, T_TEXT, T_SURF);
+            cv_text_on(end, 30, &AF_M, "'", T_TEXT, T_SURF);
+        } else {
+            cv_text_in(x, 23, 114, &AF_M, TERRA_FEET[foot[i]], T_TEXT, T_SURF);
+        }
+        if (tall) {
+            for (int32_t period = 0; period < 2; period++) {
+                int32_t a = x + 17 + 40 * period;
+                if (wave[i] == 1) {
+                    cv_line(a, cy + 10, a, cy - 10, T_THEME);
+                    cv_line(a, cy - 10, a + 20, cy - 10, T_THEME);
+                    cv_line(a + 20, cy - 10, a + 20, cy + 10, T_THEME);
+                    cv_line(a + 20, cy + 10, a + 40, cy + 10, T_THEME);
+                } else if (wave[i] == 2) {
+                    cv_line(a, cy + 10, a + 20, cy - 10, T_THEME);
+                    cv_line(a + 20, cy - 10, a + 40, cy + 10, T_THEME);
+                } else {
+                    cv_line(a, cy + 10, a + 40, cy - 10, T_THEME);
+                    cv_line(a + 40, cy - 10, a + 40, cy + 10, T_THEME);
+                }
+            }
+        }
+    }
+    for (int32_t x = 9, y = h - 4; x < 225; x += 16) {
+        cv_line(x, y, x + 12, y, T_THEME);
+        cv_line(x + 12, y, x + 12, y - 5, T_THEME);
+        cv_line(x + 12, y - 5, x + 5, y - 5, T_THEME);
+        cv_line(x + 5, y - 5, x + 5, y - 2, T_THEME);
+        cv_line(x + 12, y, x + 16, y, T_THEME);
+    }
+    cv_blit(0, graph_y());
+}
+
 static void draw_graph(void)
 {
     const page_t *pg = cur_page();
@@ -2242,6 +2296,10 @@ static void draw_graph(void)
     }
     if (ui.home && home_tracks()) {                  /* MENU > HOME TRACKS (1.3) */
         draw_home_tracks();
+        return;
+    }
+    if (ui.home && terra_voice(t)) {
+        draw_terra_home(t);
         return;
     }
     if (!ui.home && pg->scope == SC_ENGINE && ENGINES[t->eng_req % NENGINES] == &ENG_SAMPLE) sample_wave_tick(t);

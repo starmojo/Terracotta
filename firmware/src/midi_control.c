@@ -176,6 +176,7 @@ static void __attribute__((noinline)) midi_forget_track(uint32_t track)
         midi_ch[ch].owned[track] = 0;
     }
     midi_owners[track] = 0;
+    memset(stage_latched[track], 0, sizeof stage_latched[track]);
     mchord_forget(track);
     midi_bend_q8[track] = midi_bend_target[track] = 0;
 }
@@ -200,6 +201,9 @@ static int midi_track_held(uint32_t track)
     uint32_t k;
     if (midi_owners[track])
         return 1;
+    for (k = 0; k < 4u; k++)
+        if (stage_latched[track][k])
+            return 1;
     for (k = 0; k < 27u; k++)
         if ((fm1_in.notes & (1u << k)) && kb_trk[k] == track)
             return 1;

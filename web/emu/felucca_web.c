@@ -263,6 +263,7 @@ static uint32_t web_booted, web_boot_ms, web_last_frame;
 /* main.c fm1_main's boot, up to the main loop (no USB, no UART, no panel setup) */
 static void web_power_on(void)
 {
+    menu_put(MI_SELECT, SEL_PAGE);
     persist_boot();
     settings_init();
     usb_serial_apply();
@@ -456,7 +457,7 @@ EXPORT uint8_t *web_anim_levels(void)
 
 /* for the test and the bench (web/emu/emu_test.mjs), a heavy song straight into the tracks (as hostsim's
  * renders set them): T1 FM6 PAD, T2 PHYS DRONE STRING (SYMP), T3 GRAIN CLOUD PAD, 4-note chords on all 16
- * steps, held; T4 DRUM, kick snare and hats. PLAY is the page's (or the test's) to press */
+ * steps, held; T4 DRUM, kick snare and hats. The caller starts playback with SAVE + PLAY. */
 EXPORT void web_test_heavy(void)
 {
     static const uint8_t ENG[3][2] = {{12, 4}, {ENGI_PHYS, 7}, {8, 0}};

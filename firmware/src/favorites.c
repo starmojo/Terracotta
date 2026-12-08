@@ -51,7 +51,7 @@ static int favorite_set(uint32_t engine, uint32_t preset, int on)
     return 1;
 }
 
-/* MENU > DISPLAY > COLOR's 11th value, CUSTOM (1.6, #244, Discussion #239): a palette of the user's, five RGB565 colours
+/* MENU > DISPLAY > COLOR's last value, CUSTOM (1.6, #244, Discussion #239): a palette of the user's, five RGB565 colours
  * (color1 color2 color3 primary secondary, 16 bits little endian) in favorites.factory[15][0..9], flags in [12] (bit 0: one is
  * stored, bit 1: it is the palette in use, bit 2: the 1.7 layout), set from the editor (PALETTE_SET, editor_palette.c) and saved with the settings. settings.palette
  * stays a built-in palette (the one in use before, or after): firmware before 1.6 shows that and keeps the bytes. The value

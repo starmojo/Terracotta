@@ -51,6 +51,9 @@ static uint8_t last_note = 60;
 static volatile uint8_t transport_req;   /* 1 start, 2 stop, 3 restart (from the UI) */
 static volatile uint8_t step_record_mask; /* transient per-track STEP REC; never live-write at the playhead */
 static volatile uint8_t panic_req;       /* bit per track: release every sounding note (preset / engine change) */
+static volatile uint8_t stage_kill_req, stage_hold;
+static uint8_t stage_hold_prev;
+static uint32_t stage_latched[NTRK][4];  /* live notes released by their last owner while HOLD was on */
 static volatile uint8_t clock_lost;      /* 1.8: an external clock (G_CLOCK 1 USB, 2 TRS) stopped coming: the play
                                           * stopped (the UI says so) */
 static volatile uint8_t midi_hint;       /* MIDI IN played track n - 1, which is not the selected one (the UI says so) */
@@ -676,6 +679,7 @@ static void input_on(track_t *t, uint32_t note, uint32_t vel)
         cin_keep(t, note, vel);
     if (rec_on(t) && !t->p[P_AMODE])               /* (ARP on: arp_tick records its notes) */
         rec_note(t, note, vel);
+    stage_latched[trk_index(t)][note >> 5] &= ~(1u << (note & 31u));
     if (t->p[P_AMODE])
         arp_add(t, note);
     else
@@ -695,8 +699,11 @@ static void input_off(track_t *t, uint32_t note)
                 cin_up[i] |= (uint8_t)(1u << k);
     }
     rec_release(t, note);
-    arp_remove(t, note);                            /* both: the note may have started in the */
-    trk_note_off(t, note);                          /* other mode (ARP switched while held) */
+    arp_remove(t, note);                            /* ARP may have switched while the key was held. */
+    if (stage_hold && !t->p[P_AMODE] && !t->p[P_MUTE] && !drum_track(t))
+        stage_latched[trk_index(t)][note >> 5] |= 1u << (note & 31u);
+    else
+        trk_note_off(t, note);
 }
 
 /* the effect of key k in the FX layer (PF_N none): the white keys F3 .. G5 the map's (perf_map: the settings,
@@ -919,11 +926,17 @@ static void seq_start(void)
     perf_start();                                  /* perform.c: its 1/16 grid too */
 }
 
+static void seq_note_off(track_t *t, uint32_t note)
+{
+    if (!(stage_latched[trk_index(t)][note >> 5] & (1u << (note & 31u))))
+        trk_note_off(t, note);
+}
+
 static void seq_release(track_t *t)
 {
     uint32_t i;
     for (i = 0; i < t->seq_n; i++)
-        trk_note_off(t, t->seq_notes[i]);
+        seq_note_off(t, t->seq_notes[i]);
     t->seq_n = 0;
     t->seq_hold = 0;
     t->slide_glide = 0;                             /* live MONO / LEG keys must not glide after it */
@@ -1061,7 +1074,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
             for (j = 0; j < m && nn[j] != t->seq_notes[i]; j++)
                 ;
             if (j == m)
-                trk_note_off(t, t->seq_notes[i]);
+                seq_note_off(t, t->seq_notes[i]);
         }
     t->seq_n = 0;
     for (i = 0; i < m; i++)
@@ -1371,6 +1384,40 @@ static int32_t click_beat_now(void)
     return clk_pos == CLK_START ? 0 : (int32_t)(clk_step >> 2);
 }
 
+static void __attribute__((noinline)) stage_release_latched(void)
+{
+    uint32_t i, w;
+    for (i = 0; i < NTRK; i++) {
+        track_t *t = &trk[i];
+        for (w = 0; w < 4u; w++) {
+            uint32_t bits = stage_latched[i][w];
+            stage_latched[i][w] = 0;
+            while (bits) {
+                uint32_t note = 32u * w + (uint32_t)__builtin_ctz(bits), k;
+                bits &= bits - 1u;
+                for (k = 0; k < t->seq_n && t->seq_notes[k] != note; k++)
+                    ;
+                if (k == t->seq_n)                /* A new live owner cleared its bit in input_on. */
+                    trk_note_off(t, note);
+            }
+        }
+    }
+}
+
+static void __attribute__((noinline)) stage_kill(void)
+{
+    uint32_t i;
+    seq_stop();
+    aud_req = 0;
+    for (i = 0; i < 27u; i++) {
+        if (kb_chn[i])
+            key_off(i, &trk[kb_trk[i]]);            /* End the panel's outgoing MIDI notes too. */
+        kb_note[i] = KB_SILENT;
+    }
+    for (i = 0; i < NTRK; i++)
+        midi_silence_track(i);
+}
+
 /* everything that happens between two rendered blocks */
 static void events_block(uint32_t n)
 {
@@ -1465,6 +1512,15 @@ static void events_block(uint32_t n)
             }
         } else
             midi_event(st, ch, d1, d2);
+    }
+    if (stage_kill_req) {
+        stage_kill_req = 0;
+        stage_kill();                              /* Also catch notes already queued for this block. */
+    }
+    if (stage_hold_prev != stage_hold) {
+        stage_hold_prev = stage_hold;
+        if (!stage_hold_prev)
+            stage_release_latched();
     }
     if (clock_mode) {
         seq_n = 0;
