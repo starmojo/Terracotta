@@ -1751,56 +1751,93 @@ static void graph_song(void)
                      i < 4u ? "[K3] ADD SECTION" : "[SAVE] PROJECT A-D", T_MID, T_SURF, x0 - 10 - SG_X0);
     }
 }
+/* The TERRA palette dresses the Terracotta HOME as a red-figure vase panel (specs/terracotta-fm1-ui.md, Visual
+ * language): black gloss ground, clay-coloured ornaments taken from a column krater and a hydria. Other palettes
+ * keep the plain cards. */
+static int terra_theme(void) { return palette_cur() == UI_TERRA_INDEX; }
+
+/* the krater neck's tongues: a rule with short rays hanging from it */
+static void orn_tongues(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
+{
+    cv_rect(x, y, w, 1, c);
+    for (int32_t i = x + 1; i + 2 <= x + w; i += 4)
+        cv_rect(i, y + 2, 2, h - 2, c);
+}
+
+/* the krater's side band: two rules with a column of dots between them, 5 px wide */
+static void orn_ladder(int32_t x, int32_t y, int32_t h, uint16_t c)
+{
+    cv_rect(x, y, 1, h, c);
+    cv_rect(x + 4, y, 1, h, c);
+    for (int32_t i = y + 2; i + 1 < y + h; i += 4)
+        cv_rect(x + 2, i, 1, 2, c);
+}
+
+/* the hydria's ground band: a running meander broken by saltire squares, `h` px tall from (x, y) */
+static void orn_meander(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
+{
+    cv_rect(x, y, w, 1, c);
+    cv_rect(x, y + h - 1, w, 1, c);
+    /* TODO(human): the key units between the two rules */
+}
+
+static void terra_wave(int32_t x, int32_t cy, int32_t wave, int32_t thick)
+{
+    for (int32_t period = 0; period < 2; period++) {
+        int32_t a = x + 17 + 40 * period;
+        if (wave == 1) {
+            cv_rect(a, cy - 10, thick, 20 + thick, T_THEME);
+            cv_line_t(a, cy - 10, a + 20, cy - 10, T_THEME, thick);
+            cv_rect(a + 20, cy - 10, thick, 20 + thick, T_THEME);
+            cv_line_t(a + 20, cy + 10, a + 40, cy + 10, T_THEME, thick);
+        } else if (wave == 2) {
+            cv_line_t(a, cy + 10, a + 20, cy - 10, T_THEME, thick);
+            cv_line_t(a + 20, cy - 10, a + 40, cy + 10, T_THEME, thick);
+        } else {
+            cv_line_t(a, cy + 10, a + 40, cy - 10, T_THEME, thick);
+            cv_rect(a + 40, cy - 10, thick, 20 + thick, T_THEME);
+        }
+    }
+}
+
 static void draw_terra_home(const track_t *t)
 {
     const int16_t *p = t->p;
-    int32_t h = (int32_t)graph_h(), tall = h > 90;
+    int32_t h = (int32_t)graph_h(), tall = h > 90, vase = tall && terra_theme();
     int32_t foot[] = {clamp(p[P_E6], 0, 3), clamp(p[P_E7], 0, 3)};
     int32_t wave[] = {clamp(p[P_E0] - AW_TERRA, 0, 2), clamp(p[P_E3], 0, 2)};
-    uint32_t sig = 0x54430000u | (uint32_t)(foot[0] | foot[1] << 2 | wave[0] << 4 | wave[1] << 6);
+    uint32_t sig = 0x54430000u | (uint32_t)(foot[0] | foot[1] << 2 | wave[0] << 4 | wave[1] << 6 | vase << 8);
+    /* the vase panel: tongues on top, a ladder each side of both panels, the meander as the ground line */
+    int32_t top = vase ? 9 : 0, bot = vase ? h - 11 : h - 12;
+    uint16_t ground = vase ? T_BG : T_SURF;
     if (!ui.force && ui.graph_sig == sig)
         return;
     ui.graph_sig = sig;
     cv_begin(240, (uint32_t)h, T_BG);
+    if (vase) {
+        orn_tongues(4, 0, 232, 6, T_THEME);
+        orn_meander(4, h - 9, 232, 9, T_THEME);
+    }
     for (uint32_t i = 0; i < 2; i++) {
         int32_t x = 4 + 118 * (int32_t)i;
-        int32_t cy = h - 40;
-        cv_rrect(x, 0, 114, h - 12, 4, T_SURF, T_BG);
-        cv_rect(x + 9, 5, 96, 2, T_THEME);
-        cv_text_on(x + 9, 10, &AF_S, i ? "OSC2" : "OSC1", T_THEME, T_SURF);
-        cv_text_r(x + 105, 10, &AF_S, TERRA_WAVE[wave[i]], T_TEXT, T_SURF);
+        if (vase) {
+            orn_ladder(x, top, bot - top, T_THEME);
+            orn_ladder(x + 109, top, bot - top, T_THEME);
+        } else {
+            cv_rrect(x, 0, 114, bot, 4, T_SURF, T_BG);
+            cv_rect(x + 9, 5, 96, 2, T_THEME);
+        }
+        cv_text_on(x + 9, top + (vase ? 2 : 10), &AF_S, i ? "OSC2" : "OSC1", T_THEME, ground);
+        cv_text_r(x + 105, top + (vase ? 2 : 10), &AF_S, TERRA_WAVE[wave[i]], T_TEXT, ground);
         if (tall) {
             const char *label = TERRA_FEET[foot[i]];
             char number[3] = {label[0], label[1] == '\'' ? 0 : label[1], 0};
-            int32_t end = cv_text_in(x, 28, 109, &AF_L, number, T_TEXT, T_SURF);
-            cv_text_on(end, 30, &AF_M, "'", T_TEXT, T_SURF);
+            int32_t end = cv_text_in(x, 28, 109, &AF_L, number, T_TEXT, ground);
+            cv_text_on(end, 30, &AF_M, "'", T_TEXT, ground);
+            terra_wave(x, h - 40, wave[i], vase ? 2 : 1);
         } else {
-            cv_text_in(x, 23, 114, &AF_M, TERRA_FEET[foot[i]], T_TEXT, T_SURF);
+            cv_text_in(x, 23, 114, &AF_M, TERRA_FEET[foot[i]], T_TEXT, ground);
         }
-        if (tall) {
-            for (int32_t period = 0; period < 2; period++) {
-                int32_t a = x + 17 + 40 * period;
-                if (wave[i] == 1) {
-                    cv_line(a, cy + 10, a, cy - 10, T_THEME);
-                    cv_line(a, cy - 10, a + 20, cy - 10, T_THEME);
-                    cv_line(a + 20, cy - 10, a + 20, cy + 10, T_THEME);
-                    cv_line(a + 20, cy + 10, a + 40, cy + 10, T_THEME);
-                } else if (wave[i] == 2) {
-                    cv_line(a, cy + 10, a + 20, cy - 10, T_THEME);
-                    cv_line(a + 20, cy - 10, a + 40, cy + 10, T_THEME);
-                } else {
-                    cv_line(a, cy + 10, a + 40, cy - 10, T_THEME);
-                    cv_line(a + 40, cy - 10, a + 40, cy + 10, T_THEME);
-                }
-            }
-        }
-    }
-    for (int32_t x = 9, y = h - 4; x < 225; x += 16) {
-        cv_line(x, y, x + 12, y, T_THEME);
-        cv_line(x + 12, y, x + 12, y - 5, T_THEME);
-        cv_line(x + 12, y - 5, x + 5, y - 5, T_THEME);
-        cv_line(x + 5, y - 5, x + 5, y - 2, T_THEME);
-        cv_line(x + 12, y, x + 16, y, T_THEME);
     }
     cv_blit(0, graph_y());
 }

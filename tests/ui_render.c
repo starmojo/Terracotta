@@ -678,7 +678,7 @@ enum { S_HOME, S_HOME_IDLE, S_MESSAGE, S_MESSAGE_KEY, S_PRESETS, S_PRESETS_NOFAV
        S_DETAIL_REST, S_ROLL_MARKS, S_HELP_DETAIL, S_DETAIL_COND, S_DETAIL_FILL, S_AUTO_COND, S_GLO_FILL, S_SEQ_EUCLID,
        S_SEQ_EUCLID_64, S_MENU_SELECT, S_PROJECT_ERASE, S_CONFIRM_ERASE_PROJ, S_TOOLS_CLEAN, S_CONFIRM_CLEAN,
        S_MENU_MIDI_TRACK, S_MENU_MIDI_TCH_UNUSED, S_MENU_MIDI_AUTO, S_HOME_TRACKS_MIDI, S_MIXER_MIDI, S_STEP_REC,
-       S_LIVE_REC, S_COUNT };
+       S_LIVE_REC, S_HOME_TERRA, S_COUNT };
 static const char *const S_NAME[S_COUNT] = {"home", "home_idle", "message", "message_key", "presets", "presets_nofav",
     "user", "phrases", "project", "tools", "song_empty", "song", "step", "auto_steps", "auto_add_chance", "automation",
     "mixer", "mixer_from_home", "mixer_pan", "env", "env_dest", "lfo", "mod", "fx", "slicer", "dly", "scl", "chord",
@@ -706,7 +706,7 @@ static const char *const S_NAME[S_COUNT] = {"home", "home_idle", "message", "mes
     "detail_playing", "detail_rest", "roll_marks", "help_detail", "detail_cond", "detail_fill", "auto_cond",
     "layer_glo_fill", "layer_seq_euclid", "layer_seq_euclid_64", "menu_select", "project_erase",
     "confirm_erase_project", "tools_clean", "confirm_clean", "menu_midi_track", "menu_midi_channels_unused",
-    "menu_midi_auto_select", "home_tracks_midi", "mixer_midi", "step_rec", "live_rec"};
+    "menu_midi_auto_select", "home_tracks_midi", "mixer_midi", "step_rec", "live_rec", "home_terra"};
 
 /* the STEP page's piano roll (ui_graph.c graph_roll) on track 1, stopped unless said: an empty pattern; ACID in
  * A minor; POLY chords (Am7 F C G, tied); a line with ties, slides and accents in C major; LEN 32 on its second
@@ -904,6 +904,7 @@ static void setup(int s)
         ui.song_row = 1; go_page(GR_SONG); sg_fresh(); chain_prepare(); events_block(32);
         break;
     case S_STEP_REC: step_record_mask = 1; /* fall through: same playing piano roll, different recording mode */
+    case S_HOME_TERRA: apply_preset_to(&trk[0], TERRA_PRESET); trk[0].engine = trk[0].eng_req; break;   /* the red-figure HOME */
     case S_LIVE_REC:
     case S_STEP: song.rec = 1; go_page(GR_ROLL); ui.cursor = 6; break;
     /* 1.2 SEQ > AUTOMATION: a step's CHANCE and RATCH as rows among the locks and events (step 5's CHANCE selected, its
@@ -1997,7 +1998,7 @@ int main(int argc, char **argv)
     const char *out = argc > 1 ? argv[1] : "build/ui_new";
     char path[600];
     uint32_t p, s;
-    static const char *const SHOW[] = {"GREY", "MONO", "GREEN", "PAPER", "NIGHT"};   /* (NIGHT: #50, to review) */
+    static const char *const SHOW[] = {"GREY", "MONO", "GREEN", "PAPER", "NIGHT", "TERRA"};   /* (NIGHT: #50, to review) */
     snprintf(path, sizeof path, "%s/report.txt", out);
     rep = fopen(path, "w");
     if (!rep) { fprintf(stderr, "cannot write %s\n", path); return 1; }

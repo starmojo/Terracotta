@@ -1,6 +1,6 @@
 # Terracotta
 
-Terracotta is a firmware project for turning the M-VAVE FM-1 into a live-performance synthesizer. The two-oscillator Dreadbox Erebus Reissue inspires the sound and playing response. Greek black-figure pottery inspires the display.
+Terracotta is a firmware project for turning the M-VAVE FM-1 into a live-performance synthesizer. The two-oscillator Dreadbox Erebus Reissue inspires the sound and playing response. Greek red-figure pottery inspires the display.
 
 ## The instrument
 

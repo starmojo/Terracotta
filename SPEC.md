@@ -10,6 +10,7 @@ Felucca's source build uses Git submodules for the sound engines and the FM-1 ha
 
 - [Terracotta synthesis](specs/terracotta-synthesis.md) — sound reference, signal path, and note behavior.
 - [Terracotta stage UI on the M-VAVE FM-1](specs/terracotta-fm1-ui.md) — front-panel layout, performance controls, and hardware validation.
+- [Platform migration](specs/platform-migration.md) — proposed move from Felucca to the Dinghy platform: reasons, what moves, phases.
 - [Device protocol](web/DEVICE_PROTOCOL.md) — the USB SysEx commands that the installer uses for a full backup and restore.
 
 ## Scope

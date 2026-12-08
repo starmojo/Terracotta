@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Proposed rebuilding Terracotta on the Dinghy platform instead of stripping Felucca further. See [Platform migration](specs/platform-migration.md).
+- Fixed the browser emulator, which no longer loaded after the ANALOG-only change: the host simulation's error message pulled stdio into the WebAssembly build.
+- The `TERRA` palette dresses the Terracotta HOME as a red-figure vase panel, with tongues, ladder bands and a meander around the two oscillators and 2 px waveforms. Other palettes show plain oscillator cards without the border. The specs now describe the style as red-figure, as the palette always was. See [Visual language](specs/terracotta-fm1-ui.md#visual-language).
 - Removed every engine except `ANALOG`: DIGITAL, PHASE, LOFI, SAMPLE, VOICE, TRIO, WHEEL, GRAIN, PHYS, DRUM, NOISE, FM6 and SLICE, with the bundled samples, the FM6 patch bank and the drum grid. All four parts start on ANALOG sounds; part 4 plays its beat as notes. The firmware package is about half its former size. See [Scope](SPEC.md#scope).
 - Removed the web editor. The device keeps only `INFO` and the full backup in its [USB protocol](web/DEVICE_PROTOCOL.md); the other SysEx commands, live sync and the editor's settings, MIDI learn and CUSTOM palette commands are gone.
 - Added **Restore from a backup** to the installer page. Backups are now `terracotta-backup` files with eight objects; Felucca archives are refused.

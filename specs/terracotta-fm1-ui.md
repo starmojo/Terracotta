@@ -8,7 +8,17 @@ Terracotta starts on HOME, ready to play. K1 controls cutoff and K2 controls res
 
 HOLD, DELAY THROW, SYNC, and KILL work from any mode without changing pages. ENV, LFO, FX, and EDIT each open their primary page with one press. SELECT provides access to secondary controls. Pressing HOME returns directly to the performance view. Page and mode changes preserve the current sound and let held notes continue.
 
-The current firmware shows each oscillator's waveform and register on HOME, with cutoff, resonance, mix, and detune on K1–K4. The two register encoders work on HOME, ENV, LFO, FX, and EDIT while the Terracotta voice is selected. SAVE > PRESETS is the sound browser. A fresh setup starts with the `TERRA` palette and SELECT in PAGE mode, which cycles HOME, MIXER, and CLOCK. Existing SELECT and palette settings are preserved. `TERRA` uses a near-black background, terracotta accents, light text, and a geometric border inspired by Greek black-figure pottery.
+The current firmware shows each oscillator's waveform and register on HOME, with cutoff, resonance, mix, and detune on K1–K4. The two register encoders work on HOME, ENV, LFO, FX, and EDIT while the Terracotta voice is selected. SAVE > PRESETS is the sound browser. A fresh setup starts with the `TERRA` palette and SELECT in PAGE mode, which cycles HOME, MIXER, and CLOCK. Existing SELECT and palette settings are preserved. `TERRA` uses a near-black background, terracotta accents, and light text, after Greek red-figure pottery.
+
+### Visual language
+
+Red-figure vases leave the figures in the colour of the clay and paint the ground with black gloss; fine black lines draw the detail inside the figures. `TERRA` maps the gloss to the background, the clay to the theme colour, and the relief lines to the background colour drawn on theme-coloured fills. The ornaments come from the bands of a column krater and a hydria:
+
+- **Tongues.** A rule with short hanging rays, from the krater neck. It crowns the HOME oscillator panels.
+- **Ladder.** Two rules with a column of dots, from the krater's side bands. It frames each oscillator panel.
+- **Meander.** A running key broken by saltire squares, from the hydria's ground band. It is the ground line under the oscillators.
+
+The ornaments are drawn only with the `TERRA` palette, on the Terracotta HOME at normal size, where the oscillator panels sit on the black ground and the waveforms are 2 px wide. Other palettes and MENU > LARGE show plain oscillator cards. The ornaments are drawn as lines and rectangles, so they need no image assets.
 
 ## FM-1 hardware and factory reference
 

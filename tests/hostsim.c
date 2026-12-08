@@ -108,7 +108,9 @@ static void host_preset_req(track_t *t, uint32_t e, uint32_t pi)
 {
     uint32_t n;
     if (e >= NENGINES) {                           /* (Terracotta: ANALOG only; a test asking for another engine) */
+#ifndef __EMSCRIPTEN__                             /* (stdio would make the emulator's wasm import WASI) */
         fprintf(stderr, "host_preset: engine %u does not exist\n", (unsigned)e);
+#endif
         abort();
     }
     n = ENGINES[e]->npresets;
